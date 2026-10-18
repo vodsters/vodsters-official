@@ -1,0 +1,295 @@
+;
+; Archive created at 2026-10-18 00:47:41 CEST
+;     dbname: postgres
+;     TOC Entries: 845
+;     Compression: zstd
+;     Dump Version: 1.16-0
+;     Format: CUSTOM
+;     Integer: 4 bytes
+;     Offset: 8 bytes
+;     Dumped from database version: 17.6
+;     Dumped by pg_dump version: 18.6 (Debian 18.6-3)
+;
+;
+; Selected TOC Entries:
+;
+4677; 0 0 ACL - SCHEMA auth supabase_admin
+6; 3079 17945 EXTENSION - pg_cron 
+4678; 0 0 COMMENT - EXTENSION pg_cron 
+4679; 0 0 ACL - SCHEMA cron supabase_admin
+10; 2615 18265 SCHEMA - drizzle postgres
+4680; 0 0 ACL - SCHEMA extensions postgres
+7; 3079 18043 EXTENSION - pg_net 
+4681; 0 0 COMMENT - EXTENSION pg_net 
+4682; 0 0 ACL - SCHEMA net supabase_admin
+18; 2615 17731 SCHEMA - private postgres
+4683; 0 0 ACL - SCHEMA private postgres
+4684; 0 0 ACL - SCHEMA public pg_database_owner
+4685; 0 0 ACL - SCHEMA realtime supabase_admin
+4686; 0 0 ACL - SCHEMA storage supabase_admin
+4687; 0 0 ACL - SCHEMA vault supabase_admin
+2; 3079 16393 EXTENSION - pg_stat_statements 
+4688; 0 0 COMMENT - EXTENSION pg_stat_statements 
+4; 3079 16447 EXTENSION - pgcrypto 
+4689; 0 0 COMMENT - EXTENSION pgcrypto 
+5; 3079 16608 EXTENSION - supabase_vault 
+4690; 0 0 COMMENT - EXTENSION supabase_vault 
+3; 3079 16436 EXTENSION - uuid-ossp 
+4691; 0 0 COMMENT - EXTENSION "uuid-ossp" 
+1255; 1247 17695 TYPE public app_role postgres
+1282; 1247 17818 TYPE public badge_kind postgres
+1249; 1247 17650 TYPE public notification_type postgres
+1273; 1247 17778 TYPE public report_reason postgres
+1276; 1247 17790 TYPE public report_status postgres
+1270; 1247 17772 TYPE public report_target postgres
+1331; 1247 18365 TYPE public verification_event_kind postgres
+1319; 1247 18276 TYPE public verification_status postgres
+1234; 1247 17557 TYPE public vote_value postgres
+4766; 0 0 ACL pg_catalog FUNCTION pg_reload_conf() supabase_admin
+422; 1255 17732 FUNCTION private has_role(uuid, public.app_role) postgres
+4768; 0 0 ACL private FUNCTION has_role(_user_id uuid, _role public.app_role) postgres
+423; 1255 17733 FUNCTION private is_banned(uuid) postgres
+4769; 0 0 ACL private FUNCTION is_banned(_user_id uuid) postgres
+420; 1255 17647 FUNCTION public enforce_comment_depth() postgres
+4770; 0 0 ACL public FUNCTION enforce_comment_depth() postgres
+421; 1255 17683 FUNCTION public fanout_comment_notifications() postgres
+4771; 0 0 ACL public FUNCTION fanout_comment_notifications() postgres
+419; 1255 17599 FUNCTION public increment_podcast_views() postgres
+4772; 0 0 ACL public FUNCTION increment_podcast_views() postgres
+425; 1255 17768 FUNCTION public sync_podcast_vote_counts() postgres
+4773; 0 0 ACL public FUNCTION sync_podcast_vote_counts() postgres
+424; 1255 17752 FUNCTION public sync_subscriber_counts() postgres
+4774; 0 0 ACL public FUNCTION sync_subscriber_counts() postgres
+418; 1255 17526 FUNCTION public update_updated_at_column() postgres
+4775; 0 0 ACL public FUNCTION update_updated_at_column() postgres
+307; 1259 18267 TABLE drizzle __drizzle_migrations postgres
+306; 1259 18266 SEQUENCE drizzle __drizzle_migrations_id_seq postgres
+4848; 0 0 SEQUENCE OWNED BY drizzle __drizzle_migrations_id_seq postgres
+288; 1259 17713 TABLE public banned_users postgres
+4851; 0 0 ACL public TABLE banned_users postgres
+284; 1259 17601 TABLE public channel_profiles postgres
+4852; 0 0 ACL public TABLE channel_profiles postgres
+4853; 0 0 ACL public COLUMN channel_profiles.user_id postgres
+4854; 0 0 ACL public COLUMN channel_profiles.display_name postgres
+4855; 0 0 ACL public COLUMN channel_profiles.handle postgres
+4856; 0 0 ACL public COLUMN channel_profiles.description postgres
+4857; 0 0 ACL public COLUMN channel_profiles.link_1 postgres
+4858; 0 0 ACL public COLUMN channel_profiles.link_2 postgres
+4859; 0 0 ACL public COLUMN channel_profiles.created_at postgres
+4860; 0 0 ACL public COLUMN channel_profiles.updated_at postgres
+4861; 0 0 ACL public COLUMN channel_profiles.avatar_url postgres
+4862; 0 0 ACL public COLUMN channel_profiles.banner_url postgres
+291; 1259 17797 TABLE public content_reports postgres
+4863; 0 0 ACL public TABLE content_reports postgres
+308; 1259 18293 TABLE public creator_verification postgres
+4864; 0 0 ACL public TABLE creator_verification postgres
+310; 1259 18324 TABLE public didit_webhook_events postgres
+4865; 0 0 ACL public TABLE didit_webhook_events postgres
+309; 1259 18310 TABLE public identity_bans postgres
+4866; 0 0 ACL public TABLE identity_bans postgres
+286; 1259 17657 TABLE public notifications postgres
+4867; 0 0 ACL public TABLE notifications postgres
+285; 1259 17619 TABLE public podcast_comments postgres
+4868; 0 0 ACL public TABLE podcast_comments postgres
+283; 1259 17582 TABLE public podcast_views postgres
+4869; 0 0 ACL public TABLE podcast_views postgres
+290; 1259 17754 TABLE public podcast_vote_counts postgres
+4870; 0 0 ACL public TABLE podcast_vote_counts postgres
+282; 1259 17561 TABLE public podcast_votes postgres
+4871; 0 0 ACL public TABLE podcast_votes postgres
+280; 1259 17503 TABLE public podcasts postgres
+4872; 0 0 ACL public TABLE podcasts postgres
+289; 1259 17744 TABLE public subscriber_counts postgres
+4873; 0 0 ACL public TABLE subscriber_counts postgres
+281; 1259 17538 TABLE public subscriptions postgres
+4874; 0 0 ACL public TABLE subscriptions postgres
+4875; 0 0 ACL public COLUMN subscriptions.notify postgres
+313; 1259 18603 TABLE public upload_confirmations postgres
+4876; 0 0 ACL public TABLE upload_confirmations postgres
+312; 1259 18533 TABLE public user_activity_days postgres
+4877; 0 0 ACL public TABLE user_activity_days postgres
+292; 1259 17823 TABLE public user_badges postgres
+4878; 0 0 ACL public TABLE user_badges postgres
+287; 1259 17701 TABLE public user_roles postgres
+4879; 0 0 ACL public TABLE user_roles postgres
+311; 1259 18375 TABLE public verification_events postgres
+4880; 0 0 ACL public TABLE verification_events postgres
+3940; 2604 18270 DEFAULT drizzle __drizzle_migrations id postgres
+4661; 0 18267 TABLE DATA drizzle __drizzle_migrations postgres
+4651; 0 17713 TABLE DATA public banned_users postgres
+4647; 0 17601 TABLE DATA public channel_profiles postgres
+4654; 0 17797 TABLE DATA public content_reports postgres
+4662; 0 18293 TABLE DATA public creator_verification postgres
+4664; 0 18324 TABLE DATA public didit_webhook_events postgres
+4663; 0 18310 TABLE DATA public identity_bans postgres
+4649; 0 17657 TABLE DATA public notifications postgres
+4648; 0 17619 TABLE DATA public podcast_comments postgres
+4646; 0 17582 TABLE DATA public podcast_views postgres
+4653; 0 17754 TABLE DATA public podcast_vote_counts postgres
+4645; 0 17561 TABLE DATA public podcast_votes postgres
+4643; 0 17503 TABLE DATA public podcasts postgres
+4652; 0 17744 TABLE DATA public subscriber_counts postgres
+4644; 0 17538 TABLE DATA public subscriptions postgres
+4667; 0 18603 TABLE DATA public upload_confirmations postgres
+4666; 0 18533 TABLE DATA public user_activity_days postgres
+4655; 0 17823 TABLE DATA public user_badges postgres
+4650; 0 17701 TABLE DATA public user_roles postgres
+4665; 0 18375 TABLE DATA public verification_events postgres
+4899; 0 0 SEQUENCE SET drizzle __drizzle_migrations_id_seq postgres
+4272; 2606 18274 CONSTRAINT drizzle __drizzle_migrations __drizzle_migrations_pkey postgres
+4223; 2606 17720 CONSTRAINT public banned_users banned_users_pkey postgres
+4209; 2606 17609 CONSTRAINT public channel_profiles channel_profiles_pkey postgres
+4229; 2606 17807 CONSTRAINT public content_reports content_reports_pkey postgres
+4231; 2606 17809 CONSTRAINT public content_reports content_reports_reporter_id_target_type_target_id_key postgres
+4274; 2606 18304 CONSTRAINT public creator_verification creator_verification_pkey postgres
+4282; 2606 18334 CONSTRAINT public didit_webhook_events didit_webhook_events_event_key_key postgres
+4284; 2606 18332 CONSTRAINT public didit_webhook_events didit_webhook_events_pkey postgres
+4279; 2606 18320 CONSTRAINT public identity_bans identity_bans_pkey postgres
+4215; 2606 17667 CONSTRAINT public notifications notifications_pkey postgres
+4212; 2606 17629 CONSTRAINT public podcast_comments podcast_comments_pkey postgres
+4202; 2606 17588 CONSTRAINT public podcast_views podcast_views_pkey postgres
+4204; 2606 17590 CONSTRAINT public podcast_views podcast_views_podcast_id_user_id_key postgres
+4227; 2606 17761 CONSTRAINT public podcast_vote_counts podcast_vote_counts_pkey postgres
+4196; 2606 17568 CONSTRAINT public podcast_votes podcast_votes_pkey postgres
+4199; 2606 17570 CONSTRAINT public podcast_votes podcast_votes_podcast_id_user_id_key postgres
+4187; 2606 17518 CONSTRAINT public podcasts podcasts_pkey postgres
+4225; 2606 17750 CONSTRAINT public subscriber_counts subscriber_counts_pkey postgres
+4191; 2606 17546 CONSTRAINT public subscriptions subscriptions_pkey postgres
+4193; 2606 17548 CONSTRAINT public subscriptions subscriptions_subscriber_id_creator_id_key postgres
+4294; 2606 18610 CONSTRAINT public upload_confirmations upload_confirmations_pkey postgres
+4292; 2606 18538 CONSTRAINT public user_activity_days user_activity_days_pkey postgres
+4235; 2606 17829 CONSTRAINT public user_badges user_badges_pkey postgres
+4237; 2606 17831 CONSTRAINT public user_badges user_badges_user_id_badge_key postgres
+4219; 2606 17707 CONSTRAINT public user_roles user_roles_pkey postgres
+4221; 2606 17709 CONSTRAINT public user_roles user_roles_user_id_role_key postgres
+4288; 2606 18381 CONSTRAINT public verification_events verification_events_pkey postgres
+4207; 1259 17613 INDEX public channel_profiles_handle_lower_key postgres
+4232; 1259 17811 INDEX public content_reports_status_idx postgres
+4233; 1259 17810 INDEX public content_reports_target_idx postgres
+4275; 1259 18306 INDEX public creator_verification_session_idx postgres
+4276; 1259 18305 INDEX public creator_verification_status_idx postgres
+4277; 1259 18322 INDEX public identity_bans_active_expiry_idx postgres
+4280; 1259 18321 INDEX public identity_bans_user_idx postgres
+4200; 1259 17598 INDEX public idx_podcast_views_podcast postgres
+4216; 1259 17682 INDEX public notifications_unread_idx postgres
+4217; 1259 17681 INDEX public notifications_user_created_idx postgres
+4210; 1259 17645 INDEX public podcast_comments_parent_idx postgres
+4213; 1259 17644 INDEX public podcast_comments_podcast_created_idx postgres
+4205; 1259 17686 INDEX public podcast_views_user_last_watched_idx postgres
+4206; 1259 17857 INDEX public podcast_views_visitor_unique postgres
+4197; 1259 17576 INDEX public podcast_votes_podcast_id_idx postgres
+4185; 1259 17520 INDEX public podcasts_cloudflare_uid_idx postgres
+4188; 1259 17519 INDEX public podcasts_user_id_created_at_idx postgres
+4189; 1259 17553 INDEX public subscriptions_creator_idx postgres
+4194; 1259 17554 INDEX public subscriptions_subscriber_idx postgres
+4290; 1259 18540 INDEX public user_activity_days_day_idx postgres
+4238; 1259 17832 INDEX public user_badges_user_id_idx postgres
+4285; 1259 18383 INDEX public verification_events_created_at_idx postgres
+4286; 1259 18384 INDEX public verification_events_kind_created_at_idx postgres
+4289; 1259 18385 INDEX public verification_events_user_kind_idx postgres
+4346; 2620 17648 TRIGGER public podcast_comments podcast_comments_depth_check postgres
+4347; 2620 17684 TRIGGER public podcast_comments podcast_comments_notify postgres
+4344; 2620 17600 TRIGGER public podcast_views podcast_views_increment postgres
+4342; 2620 17769 TRIGGER public podcast_votes podcast_votes_count_sync postgres
+4341; 2620 17753 TRIGGER public subscriptions subscriptions_count_sync postgres
+4345; 2620 17614 TRIGGER public channel_profiles update_channel_profiles_updated_at postgres
+4349; 2620 17816 TRIGGER public content_reports update_content_reports_updated_at postgres
+4350; 2620 18309 TRIGGER public creator_verification update_creator_verification_updated_at postgres
+4348; 2620 17646 TRIGGER public podcast_comments update_podcast_comments_updated_at postgres
+4343; 2620 17581 TRIGGER public podcast_votes update_podcast_votes_updated_at postgres
+4340; 2620 17527 TRIGGER public podcasts update_podcasts_updated_at postgres
+4322; 2606 17673 FK CONSTRAINT public notifications notifications_comment_id_fkey postgres
+4323; 2606 17668 FK CONSTRAINT public notifications notifications_podcast_id_fkey postgres
+4320; 2606 17635 FK CONSTRAINT public podcast_comments podcast_comments_parent_id_fkey postgres
+4321; 2606 17630 FK CONSTRAINT public podcast_comments podcast_comments_podcast_id_fkey postgres
+4319; 2606 17591 FK CONSTRAINT public podcast_views podcast_views_podcast_id_fkey postgres
+4324; 2606 17762 FK CONSTRAINT public podcast_vote_counts podcast_vote_counts_podcast_id_fkey postgres
+4318; 2606 17571 FK CONSTRAINT public podcast_votes podcast_votes_podcast_id_fkey postgres
+4331; 2606 18611 FK CONSTRAINT public upload_confirmations upload_confirmations_user_id_fkey postgres
+4573; 3256 17734 POLICY public banned_users Admins can create bans postgres
+4580; 3256 17741 POLICY public podcast_comments Admins can delete any comment postgres
+4577; 3256 17738 POLICY public podcasts Admins can delete any podcast postgres
+4587; 3256 17815 POLICY public content_reports Admins can delete reports postgres
+4588; 3256 17834 POLICY public user_badges Admins can grant badges postgres
+4601; 3256 18396 POLICY public user_badges Admins can read all badges postgres
+4576; 3256 17737 POLICY public user_roles Admins can read all roles postgres
+4599; 3256 18394 POLICY public subscriber_counts Admins can read all subscriber counts postgres
+4593; 3256 18308 POLICY public creator_verification Admins can read all verifications postgres
+4597; 3256 18392 POLICY public podcast_vote_counts Admins can read all vote counts postgres
+4594; 3256 18323 POLICY public identity_bans Admins can read identity bans postgres
+4595; 3256 18382 POLICY public verification_events Admins can read verification events postgres
+4589; 3256 17835 POLICY public user_badges Admins can remove badges postgres
+4574; 3256 17735 POLICY public banned_users Admins can remove bans postgres
+4586; 3256 17814 POLICY public content_reports Admins can update reports postgres
+4581; 3256 17742 POLICY public podcast_comments Admins can view all comments postgres
+4578; 3256 17739 POLICY public podcasts Admins can view all podcasts postgres
+4585; 3256 17813 POLICY public content_reports Admins can view all reports postgres
+4575; 3256 17736 POLICY public banned_users Admins can view bans postgres
+4602; 3256 18539 POLICY public user_activity_days Admins read activity days postgres
+4590; 3256 17858 POLICY public podcast_views Anonymous visitors can record their own view postgres
+4566; 3256 17640 POLICY public podcast_comments Anyone can read comments on public ready podcasts postgres
+4560; 3256 17610 POLICY public channel_profiles Anyone can view channel profiles postgres
+4543; 3256 17521 POLICY public podcasts Anyone can view listed ready podcasts postgres
+4600; 3256 18395 POLICY public user_badges Badges readable for existing channels postgres
+4598; 3256 18393 POLICY public subscriber_counts Subscriber counts readable for existing channels postgres
+4605; 3256 19016 POLICY public subscriptions Subscribers can update their own subscription postgres
+4550; 3256 17611 POLICY public channel_profiles Users can create their own channel profile postgres
+4582; 3256 17743 POLICY public podcast_comments Users can create their own comments postgres
+4579; 3256 17740 POLICY public podcasts Users can create their own podcasts postgres
+4568; 3256 17643 POLICY public podcast_comments Users can delete their own comments postgres
+4571; 3256 17680 POLICY public notifications Users can delete their own notifications postgres
+4546; 3256 17525 POLICY public podcasts Users can delete their own podcasts postgres
+4558; 3256 17580 POLICY public podcast_votes Users can delete their own vote postgres
+4556; 3256 17578 POLICY public podcast_votes Users can insert their own vote postgres
+4569; 3256 17678 POLICY public notifications Users can read their own notifications postgres
+4572; 3256 17711 POLICY public user_roles Users can read their own roles postgres
+4592; 3256 18307 POLICY public creator_verification Users can read their own verification postgres
+4549; 3256 17597 POLICY public podcast_views Users can read their own views postgres
+4583; 3256 17770 POLICY public podcast_votes Users can read their own vote postgres
+4559; 3256 17596 POLICY public podcast_views Users can record their own view postgres
+4591; 3256 17859 POLICY public podcast_views Users can refresh their own view timestamp postgres
+4584; 3256 17812 POLICY public content_reports Users can submit their own reports postgres
+4554; 3256 17551 POLICY public subscriptions Users can subscribe postgres
+4555; 3256 17552 POLICY public subscriptions Users can unsubscribe postgres
+4561; 3256 17612 POLICY public channel_profiles Users can update their own channel profile postgres
+4567; 3256 17642 POLICY public podcast_comments Users can update their own comments postgres
+4570; 3256 17679 POLICY public notifications Users can update their own notifications postgres
+4545; 3256 17524 POLICY public podcasts Users can update their own podcasts postgres
+4557; 3256 17579 POLICY public podcast_votes Users can update their own vote postgres
+4544; 3256 17522 POLICY public podcasts Users can view their own podcasts postgres
+4553; 3256 17549 POLICY public subscriptions Users can view their own subscriptions postgres
+4604; 3256 18617 POLICY public upload_confirmations Users insert own upload confirmation postgres
+4603; 3256 18616 POLICY public upload_confirmations Users read own upload confirmation postgres
+4596; 3256 18391 POLICY public podcast_vote_counts Vote counts readable for visible podcasts postgres
+4532; 0 17713 ROW SECURITY public banned_users postgres
+4528; 0 17601 ROW SECURITY public channel_profiles postgres
+4535; 0 17797 ROW SECURITY public content_reports postgres
+4537; 0 18293 ROW SECURITY public creator_verification postgres
+4539; 0 18324 ROW SECURITY public didit_webhook_events postgres
+4538; 0 18310 ROW SECURITY public identity_bans postgres
+4530; 0 17657 ROW SECURITY public notifications postgres
+4529; 0 17619 ROW SECURITY public podcast_comments postgres
+4527; 0 17582 ROW SECURITY public podcast_views postgres
+4534; 0 17754 ROW SECURITY public podcast_vote_counts postgres
+4526; 0 17561 ROW SECURITY public podcast_votes postgres
+4524; 0 17503 ROW SECURITY public podcasts postgres
+4533; 0 17744 ROW SECURITY public subscriber_counts postgres
+4525; 0 17538 ROW SECURITY public subscriptions postgres
+4542; 0 18603 ROW SECURITY public upload_confirmations postgres
+4541; 0 18533 ROW SECURITY public user_activity_days postgres
+4536; 0 17823 ROW SECURITY public user_badges postgres
+4531; 0 17701 ROW SECURITY public user_roles postgres
+4540; 0 18375 ROW SECURITY public verification_events postgres
+4606; 6104 16430 PUBLICATION - supabase_realtime postgres
+2556; 826 16494 DEFAULT ACL public DEFAULT PRIVILEGES FOR SEQUENCES postgres
+2537; 826 16495 DEFAULT ACL public DEFAULT PRIVILEGES FOR SEQUENCES supabase_admin
+2557; 826 16493 DEFAULT ACL public DEFAULT PRIVILEGES FOR FUNCTIONS postgres
+2539; 826 16497 DEFAULT ACL public DEFAULT PRIVILEGES FOR FUNCTIONS supabase_admin
+2555; 826 16492 DEFAULT ACL public DEFAULT PRIVILEGES FOR TABLES postgres
+2538; 826 16496 DEFAULT ACL public DEFAULT PRIVILEGES FOR TABLES supabase_admin
+3780; 3466 16575 EVENT TRIGGER - issue_graphql_placeholder supabase_admin
+3783; 3466 16654 EVENT TRIGGER - issue_pg_cron_access supabase_admin
+3785; 3466 16666 EVENT TRIGGER - issue_pg_graphql_access supabase_admin
+3784; 3466 16657 EVENT TRIGGER - issue_pg_net_access supabase_admin
+3781; 3466 16576 EVENT TRIGGER - pgrst_ddl_watch supabase_admin
+3782; 3466 16577 EVENT TRIGGER - pgrst_drop_watch supabase_admin

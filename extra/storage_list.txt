@@ -1,0 +1,1 @@
+4632; 0 17179 TABLE DATA storage buckets supabase_storage_admin
