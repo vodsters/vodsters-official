@@ -38,7 +38,7 @@ function createSupabaseClient() {
     const missing = [
       ...(!SUPABASE_URL ? ['SUPABASE_URL'] : []),
       ...(!SUPABASE_PUBLISHABLE_KEY ? ['SUPABASE_PUBLISHABLE_KEY'] : []),
-    ];
+    ]; 
     const message = `Missing Supabase environment variable(s): ${missing.join(', ')}. Configure them in your deployment environment.`;
       var MY_MSG = `[Supabase] ${message}` +  "uno" + SUPABASE_URL +  "due" + SUPABASE_PUBLISHABLE_KEY + "tre"  + APP_ENV
       console.log("aaaa", MY_MSG)
