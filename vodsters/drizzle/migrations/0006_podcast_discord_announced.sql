@@ -1,0 +1,2 @@
+ALTER TABLE public.podcasts ADD COLUMN IF NOT EXISTS discord_announced_at timestamptz;
+UPDATE public.podcasts SET discord_announced_at = now() WHERE status = 'ready' AND visibility = 'Public' AND discord_announced_at IS NULL;

@@ -1,0 +1,1 @@
+REVOKE EXECUTE ON FUNCTION public.fanout_comment_notifications() FROM PUBLIC, anon, authenticated;

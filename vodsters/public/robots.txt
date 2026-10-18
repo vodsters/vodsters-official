@@ -1,0 +1,40 @@
+User-agent: Googlebot
+Allow: /
+Allow: /api/public/thumbnails/
+Allow: /api/public/channel-images/
+Disallow: /admin
+Disallow: /your-videos
+Disallow: /history
+Disallow: /subscriptions
+Disallow: /api/
+Disallow: /*?upload=
+
+User-agent: Bingbot
+Allow: /
+Allow: /api/public/thumbnails/
+Allow: /api/public/channel-images/
+Disallow: /admin
+Disallow: /your-videos
+Disallow: /history
+Disallow: /subscriptions
+Disallow: /api/
+Disallow: /*?upload=
+
+User-agent: Twitterbot
+Allow: /
+
+User-agent: facebookexternalhit
+Allow: /
+
+User-agent: *
+Allow: /
+Allow: /api/public/thumbnails/
+Allow: /api/public/channel-images/
+Disallow: /admin
+Disallow: /your-videos
+Disallow: /history
+Disallow: /subscriptions
+Disallow: /api/
+Disallow: /*?upload=
+
+Sitemap: https://vodsters.com/sitemap.xml
