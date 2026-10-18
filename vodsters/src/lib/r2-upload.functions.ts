@@ -1,0 +1,65 @@
+import { createServerFn } from "@tanstack/react-start";
+import { z } from "zod";
+import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
+
+const sessionSchema = z.object({ token: z.string().min(20).max(4000) });
+
+export const createR2UploadSession = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((input) => z.object({
+    fileName: z.string().min(1).max(300),
+    contentType: z.string().min(1).max(120),
+    fileSize: z.number().int().positive().max(30 * 1024 * 1024 * 1024),
+  }).parse(input))
+  .handler(async ({ data, context }) => {
+    const { assertUploadAllowed } = await import("./verification.server");
+    await assertUploadAllowed(context.userId);
+    const { createR2MultipartSession } = await import("./r2-upload.server");
+    return createR2MultipartSession({
+      userId: context.userId,
+      fileName: data.fileName,
+      contentType: data.contentType,
+      size: data.fileSize,
+    });
+  });
+
+export const signR2UploadParts = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((input) => z.object({
+    ...sessionSchema.shape,
+    partNumbers: z.array(z.number().int().positive().max(10000)).min(1).max(100),
+  }).parse(input))
+  .handler(async ({ data, context }) => {
+    const { signR2MultipartParts } = await import("./r2-upload.server");
+    return signR2MultipartParts({ ...data, userId: context.userId });
+  });
+
+export const listR2UploadParts = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((input) => sessionSchema.parse(input))
+  .handler(async ({ data, context }) => {
+    const { listR2MultipartParts } = await import("./r2-upload.server");
+    return listR2MultipartParts({ ...data, userId: context.userId });
+  });
+
+export const completeR2Upload = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((input) => z.object({
+    ...sessionSchema.shape,
+    parts: z.array(z.object({
+      partNumber: z.number().int().positive().max(10000),
+      etag: z.string().min(1).max(300),
+    })).min(1).max(1000),
+  }).parse(input))
+  .handler(async ({ data, context }) => {
+    const { completeR2MultipartUpload } = await import("./r2-upload.server");
+    return completeR2MultipartUpload({ ...data, userId: context.userId });
+  });
+
+export const abortR2Upload = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((input) => sessionSchema.parse(input))
+  .handler(async ({ data, context }) => {
+    const { abortR2MultipartUpload } = await import("./r2-upload.server");
+    return abortR2MultipartUpload({ ...data, userId: context.userId });
+  });

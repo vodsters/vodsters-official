@@ -1,0 +1,252 @@
+import { AwsClient } from "aws4fetch";
+
+const MAX_FILE_SIZE = 30 * 1024 * 1024 * 1024;
+const PART_SIZE = 32 * 1024 * 1024;
+const SIGNED_URL_TTL_SECONDS = 60 * 60;
+const SESSION_TTL_SECONDS = 24 * 60 * 60;
+
+type UploadSession = {
+  userId: string;
+  key: string;
+  uploadId: string;
+  size: number;
+  expiresAt: number;
+};
+
+function config() {
+  const accountId = process.env["R2_ACCOUNT_ID"] || process.env["CLOUDFLARE_ACCOUNT_ID"];
+  const accessKeyId = process.env["R2_ACCESS_KEY_ID"];
+  const secretAccessKey = process.env["R2_SECRET_ACCESS_KEY"];
+  const bucket = process.env["R2_BUCKET_ORIGINALS"] || "vodsters-originals";
+  if (!accountId || !accessKeyId || !secretAccessKey) {
+    throw new Error(
+      "R2 uploads are not configured. Set CLOUDFLARE_ACCOUNT_ID, R2_ACCESS_KEY_ID, and R2_SECRET_ACCESS_KEY.",
+    );
+  }
+  return {
+    bucket,
+    endpoint: `https://${accountId}.r2.cloudflarestorage.com`,
+    client: new AwsClient({ accessKeyId, secretAccessKey, service: "s3", region: "auto", retries: 2 }),
+    sessionSecret: secretAccessKey,
+  };
+}
+
+function objectUrl(key: string, query?: URLSearchParams): string {
+  const { endpoint, bucket } = config();
+  const encodedKey = key.split("/").map(encodeURIComponent).join("/");
+  const url = new URL(`${endpoint}/${encodeURIComponent(bucket)}/${encodedKey}`);
+  if (query) url.search = query.toString();
+  return url.toString();
+}
+
+function toBase64Url(value: string): string {
+  const bytes = new TextEncoder().encode(value);
+  let binary = "";
+  for (const byte of bytes) binary += String.fromCharCode(byte);
+  return btoa(binary).replaceAll("+", "-").replaceAll("/", "_").replace(/=+$/, "");
+}
+
+function fromBase64Url(value: string): string {
+  const base64 = value.replaceAll("-", "+").replaceAll("_", "/");
+  const binary = atob(base64 + "=".repeat((4 - (base64.length % 4)) % 4));
+  const bytes = Uint8Array.from(binary, (character) => character.charCodeAt(0));
+  return new TextDecoder().decode(bytes);
+}
+
+async function mac(payload: string, secret: string): Promise<string> {
+  const key = await crypto.subtle.importKey(
+    "raw",
+    new TextEncoder().encode(secret),
+    { name: "HMAC", hash: "SHA-256" },
+    false,
+    ["sign"],
+  );
+  const signature = await crypto.subtle.sign("HMAC", key, new TextEncoder().encode(payload));
+  let binary = "";
+  for (const byte of new Uint8Array(signature)) binary += String.fromCharCode(byte);
+  return btoa(binary).replaceAll("+", "-").replaceAll("/", "_").replace(/=+$/, "");
+}
+
+async function issueSession(session: UploadSession): Promise<string> {
+  const payload = toBase64Url(JSON.stringify(session));
+  const { sessionSecret } = config();
+  return `${payload}.${await mac(payload, sessionSecret)}`;
+}
+
+async function readSession(token: string, userId: string): Promise<UploadSession> {
+  const [payload, signature, extra] = token.split(".");
+  if (!payload || !signature || extra) throw new Error("Invalid R2 upload session.");
+  const { sessionSecret } = config();
+  const expected = await mac(payload, sessionSecret);
+  if (signature.length !== expected.length) throw new Error("Invalid R2 upload session.");
+  let diff = 0;
+  for (let i = 0; i < signature.length; i++) diff |= signature.charCodeAt(i) ^ expected.charCodeAt(i);
+  if (diff !== 0) throw new Error("Invalid R2 upload session.");
+
+  let session: UploadSession;
+  try {
+    session = JSON.parse(fromBase64Url(payload)) as UploadSession;
+  } catch {
+    throw new Error("Invalid R2 upload session.");
+  }
+  if (
+    session.userId !== userId ||
+    !session.key.startsWith(`${userId}/`) ||
+    !session.uploadId ||
+    !Number.isInteger(session.size) ||
+    session.size <= 0 ||
+    session.size > MAX_FILE_SIZE ||
+    !Number.isFinite(session.expiresAt) ||
+    Date.now() > session.expiresAt
+  ) {
+    throw new Error("R2 upload session expired or does not belong to this account.");
+  }
+  return session;
+}
+
+function readXmlTag(xml: string, tag: string): string | null {
+  const match = new RegExp(`<${tag}>([\\s\\S]*?)</${tag}>`).exec(xml);
+  return match?.[1]?.replaceAll("&amp;", "&").replaceAll("&lt;", "<").replaceAll("&gt;", ">") ?? null;
+}
+
+function xmlEscape(value: string): string {
+  return value.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;").replaceAll('"', "&quot;").replaceAll("'", "&apos;");
+}
+
+function assertSuccess(response: Response, action: string): void {
+  if (!response.ok) throw new Error(`R2 ${action} failed (${response.status}).`);
+}
+
+export async function createR2MultipartSession(params: {
+  userId: string;
+  fileName: string;
+  contentType: string;
+  size: number;
+}) {
+  if (!params.contentType.startsWith("video/")) throw new Error("Choose a video file.");
+  if (!Number.isInteger(params.size) || params.size <= 0 || params.size > MAX_FILE_SIZE) {
+    throw new Error("Video must be 30 GB or smaller.");
+  }
+
+  const extension = params.fileName.split(".").pop()?.toLowerCase().replace(/[^a-z0-9]/g, "").slice(0, 10) || "video";
+  const key = `${params.userId}/${crypto.randomUUID()}/source.${extension}`;
+  const query = new URLSearchParams({ uploads: "" });
+  const { client } = config();
+  const response = await client.fetch(objectUrl(key, query), {
+    method: "POST",
+    headers: { "Content-Type": params.contentType },
+  });
+  assertSuccess(response, "multipart initialization");
+  const uploadId = readXmlTag(await response.text(), "UploadId");
+  if (!uploadId) throw new Error("R2 did not return a multipart upload ID.");
+
+  const session: UploadSession = {
+    userId: params.userId,
+    key,
+    uploadId,
+    size: params.size,
+    expiresAt: Date.now() + SESSION_TTL_SECONDS * 1000,
+  };
+  return {
+    sessionToken: await issueSession(session),
+    objectKey: key,
+    partSizeBytes: PART_SIZE,
+    partCount: Math.ceil(params.size / PART_SIZE),
+  };
+}
+
+export async function signR2MultipartParts(params: {
+  token: string;
+  userId: string;
+  partNumbers: number[];
+}) {
+  const session = await readSession(params.token, params.userId);
+  const partCount = Math.ceil(session.size / PART_SIZE);
+  if (
+    params.partNumbers.length < 1 ||
+    params.partNumbers.length > 100 ||
+    params.partNumbers.some((n) => !Number.isInteger(n) || n < 1 || n > partCount)
+  ) {
+    throw new Error("Invalid R2 multipart part numbers.");
+  }
+
+  const { client } = config();
+  const urls = await Promise.all(params.partNumbers.map(async (partNumber) => {
+    const query = new URLSearchParams({
+      partNumber: String(partNumber),
+      uploadId: session.uploadId,
+      "X-Amz-Expires": String(SIGNED_URL_TTL_SECONDS),
+    });
+    const signed = await client.sign(objectUrl(session.key, query), {
+      method: "PUT",
+      aws: { signQuery: true, service: "s3", region: "auto" },
+    });
+    return { partNumber, url: signed.url };
+  }));
+  return urls;
+}
+
+export async function listR2MultipartParts(params: { token: string; userId: string }) {
+  const session = await readSession(params.token, params.userId);
+  const query = new URLSearchParams({ uploadId: session.uploadId, "max-parts": "1000" });
+  const { client } = config();
+  const response = await client.fetch(objectUrl(session.key, query), { method: "GET" });
+  assertSuccess(response, "list parts");
+  const xml = await response.text();
+  const parts = [...xml.matchAll(/<Part>([\s\S]*?)<\/Part>/g)].map((match) => {
+    const block = match[1] ?? "";
+    const number = Number(readXmlTag(block, "PartNumber"));
+    const etag = readXmlTag(block, "ETag");
+    const size = Number(readXmlTag(block, "Size"));
+    if (!Number.isInteger(number) || !etag || !Number.isFinite(size)) return null;
+    return { partNumber: number, etag, size };
+  }).filter((part): part is { partNumber: number; etag: string; size: number } => part !== null);
+  return { parts };
+}
+
+export async function completeR2MultipartUpload(params: {
+  token: string;
+  userId: string;
+  parts: { partNumber: number; etag: string }[];
+}) {
+  const session = await readSession(params.token, params.userId);
+  const expectedCount = Math.ceil(session.size / PART_SIZE);
+  const parts = [...params.parts].sort((a, b) => a.partNumber - b.partNumber);
+  if (
+    parts.length !== expectedCount ||
+    parts.some((part, i) => part.partNumber !== i + 1 || !part.etag || part.etag.length > 300)
+  ) {
+    throw new Error("R2 upload is incomplete. Retry the missing parts.");
+  }
+
+  const actual = await listR2MultipartParts({ token: params.token, userId: params.userId });
+  if (actual.parts.length !== parts.length || parts.some((part, i) =>
+    actual.parts[i]?.partNumber !== part.partNumber || actual.parts[i]?.etag !== part.etag
+  )) {
+    throw new Error("R2 upload parts did not verify. Retry the missing parts.");
+  }
+
+  const body = `<CompleteMultipartUpload>${parts.map((part) =>
+    `<Part><PartNumber>${part.partNumber}</PartNumber><ETag>${xmlEscape(part.etag)}</ETag></Part>`,
+  ).join("")}</CompleteMultipartUpload>`;
+  const query = new URLSearchParams({ uploadId: session.uploadId });
+  const { client } = config();
+  const response = await client.fetch(objectUrl(session.key, query), {
+    method: "POST",
+    headers: { "Content-Type": "application/xml" },
+    body,
+  });
+  assertSuccess(response, "multipart completion");
+  const result = await response.text();
+  if (readXmlTag(result, "Error")) throw new Error("R2 could not complete this upload.");
+  return { objectKey: session.key, size: session.size };
+}
+
+export async function abortR2MultipartUpload(params: { token: string; userId: string }) {
+  const session = await readSession(params.token, params.userId);
+  const query = new URLSearchParams({ uploadId: session.uploadId });
+  const { client } = config();
+  const response = await client.fetch(objectUrl(session.key, query), { method: "DELETE" });
+  if (!response.ok && response.status !== 404) assertSuccess(response, "multipart abort");
+  return { ok: true };
+}
