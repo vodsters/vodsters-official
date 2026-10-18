@@ -20,6 +20,10 @@ npm run preview
 
 The production build targets Cloudflare through Nitro. Configure Supabase and other service credentials in the deployment environment; see the application code for the required variable names.
 
+## Deploy to Cloudflare Workers
+
+In Workers Builds, use `npm run build` as the build command and `npx wrangler deploy` as the deploy command. The Wrangler config points to Nitro's Worker entrypoint in `dist/server` and serves static files from `dist/client`.
+
 ## Database migrations
 
 Use the Supabase CLI and keep schema migrations in `supabase/migrations`:
