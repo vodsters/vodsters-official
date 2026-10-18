@@ -35,6 +35,9 @@ export const requireSupabaseAuth = createMiddleware({ type: 'function' }).server
     
     const SUPABASE_URL = process.env['SUPABASE_URL'];
     const SUPABASE_PUBLISHABLE_KEY = process.env['SUPABASE_PUBLISHABLE_KEY'];
+    const APP_ENV = process.env['APP_ENV'];
+
+    
 
     if (!SUPABASE_URL || !SUPABASE_PUBLISHABLE_KEY) {
       const missing = [
@@ -42,7 +45,8 @@ export const requireSupabaseAuth = createMiddleware({ type: 'function' }).server
         ...(!SUPABASE_PUBLISHABLE_KEY ? ['SUPABASE_PUBLISHABLE_KEY'] : []),
       ];
       const message = `Missing Supabase environment variable(s): ${missing.join(', ')}. Configure them in your deployment environment.`;
-      console.error(`[Supabase] ${message}`);
+
+      console.error(`[Supabase] ${message}`,  "uno", SUPABASE_URL, "due", SUPABASE_PUBLISHABLE_KEY, "tre",  APP_ENV);
       throw new Error(message);
     }
     

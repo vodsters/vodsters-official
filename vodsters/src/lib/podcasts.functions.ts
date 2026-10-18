@@ -14,6 +14,14 @@ const createSchema = z.object({
   channelAvatar: z.string().max(600).optional().nullable(),
 });
 
+function ownedThumbnailPath(url: string | null, userId: string): string | null {
+  const prefix = "/api/public/thumbnails/";
+  if (!url?.startsWith(prefix)) return null;
+  const path = url.slice(prefix.length);
+  if (!path || path.includes("..") || !path.startsWith(`${userId}/`)) return null;
+  return path;
+}
+
 export const createPodcast = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator((input) => createSchema.parse(input))
@@ -165,14 +173,57 @@ export const deleteMyPodcast = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator((input) => z.object({ id: z.string().uuid() }).parse(input))
   .handler(async ({ data, context }) => {
-    const { data: row } = await context.supabase
+    const { data: row, error: lookupError } = await context.supabase
       .from("podcasts")
-      .select("cloudflare_uid")
+      .select("cloudflare_uid, thumbnail_url, og_image_url")
       .eq("id", data.id)
+      .eq("user_id", context.userId)
       .maybeSingle();
+    if (lookupError) throw new Error(lookupError.message);
 
-    const { error } = await context.supabase.from("podcasts").delete().eq("id", data.id);
+    const { error } = await context.supabase
+      .from("podcasts")
+      .delete()
+      .eq("id", data.id)
+      .eq("user_id", context.userId);
     if (error) throw new Error(error.message);
+
+    // Remove only files in this user's thumbnails folder that no remaining
+    // podcast references. Older rows can point at Cloudflare's hosted image.
+    if (row) {
+      const candidates = [
+        ownedThumbnailPath(row.thumbnail_url, context.userId),
+        ownedThumbnailPath(row.og_image_url, context.userId),
+      ].filter((path): path is string => path !== null);
+
+      if (candidates.length > 0) {
+        const { data: remaining, error: remainingError } = await context.supabase
+          .from("podcasts")
+          .select("thumbnail_url, og_image_url")
+          .eq("user_id", context.userId);
+
+        if (remainingError) {
+          console.error("[storage cleanup] Could not check remaining thumbnail references", remainingError.message);
+        } else {
+          const referenced = new Set(
+            (remaining ?? []).flatMap((podcast) => [
+              ownedThumbnailPath(podcast.thumbnail_url, context.userId),
+              ownedThumbnailPath(podcast.og_image_url, context.userId),
+            ]).filter((path): path is string => path !== null),
+          );
+          const unused = [...new Set(candidates)].filter((path) => !referenced.has(path));
+
+          if (unused.length > 0) {
+            const { error: cleanupError } = await context.supabase.storage
+              .from("thumbnails")
+              .remove(unused);
+            if (cleanupError) {
+              console.error("[storage cleanup] Could not remove podcast thumbnails", cleanupError.message);
+            }
+          }
+        }
+      }
+    }
 
     if (row?.cloudflare_uid) {
       const { deleteVideo } = await import("./cloudflare-stream.server");
@@ -208,6 +259,22 @@ export const updateMyPodcast = createServerFn({ method: "POST" })
         : null;
     }
 
+    // Keep the previous cover URLs so replaced uploaded files can be removed
+    // after the database points at the new files. Cloudflare generated
+    // thumbnails are ignored by ownedThumbnailPath.
+    let previous: { thumbnail_url: string | null; og_image_url: string | null } | null = null;
+    if (data.thumbnailPath) {
+      const { data: current, error: lookupError } = await context.supabase
+        .from("podcasts")
+        .select("thumbnail_url, og_image_url")
+        .eq("id", data.id)
+        .eq("user_id", context.userId)
+        .maybeSingle();
+      if (lookupError) throw new Error(lookupError.message);
+      if (!current) throw new Error("Video not found.");
+      previous = current;
+    }
+
     const { error } = await context.supabase
       .from("podcasts")
       .update(patch as never)
@@ -215,6 +282,42 @@ export const updateMyPodcast = createServerFn({ method: "POST" })
       .eq("user_id", context.userId);
 
     if (error) throw new Error(error.message);
+
+    if (previous) {
+      const candidates = [
+        ownedThumbnailPath(previous.thumbnail_url, context.userId),
+        ownedThumbnailPath(previous.og_image_url, context.userId),
+      ].filter((path): path is string => path !== null);
+
+      if (candidates.length > 0) {
+        const { data: remaining, error: remainingError } = await context.supabase
+          .from("podcasts")
+          .select("thumbnail_url, og_image_url")
+          .eq("user_id", context.userId);
+
+        if (remainingError) {
+          console.error("[storage cleanup] Could not check remaining thumbnail references", remainingError.message);
+        } else {
+          const referenced = new Set(
+            (remaining ?? []).flatMap((podcast) => [
+              ownedThumbnailPath(podcast.thumbnail_url, context.userId),
+              ownedThumbnailPath(podcast.og_image_url, context.userId),
+            ]).filter((path): path is string => path !== null),
+          );
+          const unused = [...new Set(candidates)].filter((path) => !referenced.has(path));
+
+          if (unused.length > 0) {
+            const { error: cleanupError } = await context.supabase.storage
+              .from("thumbnails")
+              .remove(unused);
+            if (cleanupError) {
+              console.error("[storage cleanup] Could not remove replaced podcast thumbnails", cleanupError.message);
+            }
+          }
+        }
+      }
+    }
+
     if (data.visibility === "Public") {
       const { announceIfEligible } = await import("./discord-announce.server");
       await announceIfEligible(data.id);

@@ -194,6 +194,14 @@ const imageSchema = z.object({
   path: z.string().min(1).max(400),
 });
 
+function ownedChannelImagePath(url: string | null, userId: string): string | null {
+  const prefix = "/api/public/channel-images/";
+  if (!url?.startsWith(prefix)) return null;
+  const path = url.slice(prefix.length);
+  if (!path || path.includes("..") || !path.startsWith(`${userId}/`)) return null;
+  return path;
+}
+
 /** Saves a freshly uploaded channel image (already in the channel-images bucket). */
 export const updateMyChannelImage = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
@@ -203,6 +211,13 @@ export const updateMyChannelImage = createServerFn({ method: "POST" })
     if (path.includes("..") || !path.startsWith(`${context.userId}/`)) {
       throw new Error("Invalid image path");
     }
+
+    const { data: previous, error: previousError } = await context.supabase
+      .from("channel_profiles")
+      .select("avatar_url, banner_url")
+      .eq("user_id", context.userId)
+      .maybeSingle();
+    if (previousError) throw new Error(previousError.message);
 
     const url = `/api/public/channel-images/${path}`;
     const patch =
@@ -215,7 +230,34 @@ export const updateMyChannelImage = createServerFn({ method: "POST" })
       .select(PROFILE_SELECT)
       .maybeSingle();
 
-    if (error) throw new Error(error.message);
-    if (!row) throw new Error("Create your channel details before uploading images.");
+    if (error || !row) {
+      // The client uploaded this object before calling the server function.
+      // Remove it if the profile could not be updated, so failed saves do not
+      // leave an unreferenced image behind.
+      const { error: cleanupError } = await context.supabase.storage
+        .from("channel-images")
+        .remove([path]);
+      if (cleanupError) {
+        console.error("[storage cleanup] Could not remove unsaved channel image", cleanupError.message);
+      }
+      if (error) throw new Error(error.message);
+      throw new Error("Create your channel details before uploading images.");
+    }
+
+    const previousUrl = data.kind === "avatar" ? previous?.avatar_url : previous?.banner_url;
+    const previousPath = ownedChannelImagePath(previousUrl ?? null, context.userId);
+    const isStillUsed = [row.avatar_url, row.banner_url].some(
+      (currentUrl) => ownedChannelImagePath(currentUrl, context.userId) === previousPath,
+    );
+
+    if (previousPath && previousPath !== path && !isStillUsed) {
+      const { error: cleanupError } = await context.supabase.storage
+        .from("channel-images")
+        .remove([previousPath]);
+      if (cleanupError) {
+        console.error("[storage cleanup] Could not remove replaced channel image", cleanupError.message);
+      }
+    }
+
     return toProfile(row as ProfileRow);
   });
