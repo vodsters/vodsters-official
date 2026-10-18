@@ -16,10 +16,9 @@ import { useI18n } from "@/lib/i18n";
 import { categoryLabel } from "@/lib/categories";
 import { useAuth } from "@/hooks/useAuth";
 import type { Episode } from "@/data/podcasts";
-import thumbFallback from "@/assets/featured-podcaster.jpg";
-import homeShareAsset from "@/assets/home-share.jpg.asset.json";
+const thumbFallback = "/images/featured-podcaster.jpg";
 
-const HOME_SHARE_IMAGE = `https://vodsters.com${homeShareAsset.url}`;
+const HOME_SHARE_IMAGE = "https://vodsters.com/images/home-share.jpg";
 
 const homeSearchSchema = z.object({
   category: z.string().optional(),

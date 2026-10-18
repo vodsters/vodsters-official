@@ -7,7 +7,7 @@ import { useAuth } from "@/hooks/useAuth";
 import { listMySubscriptions } from "@/lib/subscriptions.functions";
 import { PODCAST_CATEGORIES, categoryLabel } from "@/lib/categories";
 import { useI18n } from "@/lib/i18n";
-import avatarFallback from "@/assets/avatar-1.jpg";
+const avatarFallback = "/images/avatar-1.jpg";
 
 const INITIAL_CATEGORY_COUNT = 8;
 const INITIAL_SUBSCRIPTION_COUNT = 7;

@@ -1,16 +1,16 @@
-import thumb1 from "@/assets/thumb-1.jpg";
-import thumb2 from "@/assets/thumb-2.jpg";
-import thumb3 from "@/assets/thumb-3.jpg";
-import thumb4 from "@/assets/thumb-4.jpg";
-import thumb5 from "@/assets/thumb-5.jpg";
-import thumb6 from "@/assets/thumb-6.jpg";
-import thumb7 from "@/assets/thumb-7.jpg";
-import avatar1 from "@/assets/avatar-1.jpg";
-import avatar2 from "@/assets/avatar-2.jpg";
-import avatar3 from "@/assets/avatar-3.jpg";
-import avatar4 from "@/assets/avatar-4.jpg";
-import avatar5 from "@/assets/avatar-5.jpg";
-import avatar6 from "@/assets/avatar-6.jpg";
+const thumb1 = "/images/thumb-1.jpg";
+const thumb2 = "/images/thumb-2.jpg";
+const thumb3 = "/images/thumb-3.jpg";
+const thumb4 = "/images/thumb-4.jpg";
+const thumb5 = "/images/thumb-5.jpg";
+const thumb6 = "/images/thumb-6.jpg";
+const thumb7 = "/images/thumb-7.jpg";
+const avatar1 = "/images/avatar-1.jpg";
+const avatar2 = "/images/avatar-2.jpg";
+const avatar3 = "/images/avatar-3.jpg";
+const avatar4 = "/images/avatar-4.jpg";
+const avatar5 = "/images/avatar-5.jpg";
+const avatar6 = "/images/avatar-6.jpg";
 
 export type Episode = {
   id: string;

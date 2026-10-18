@@ -77,7 +77,10 @@ export function EditPodcastDialog({
         const { error } = await supabase.storage
           .from("thumbnails")
           .upload(path, thumbFile, { upsert: true, contentType: thumbFile.type });
-        if (error) toast.error(t("upload.thumbFailedKeep"));
+        if (error) {
+          toast.error(t("upload.thumbFailedKeep"));
+          console.log("eeeeeeee", error)
+        }
         else {
           thumbnailPath = path;
           // Changing the cover after publishing must refresh the share-preview

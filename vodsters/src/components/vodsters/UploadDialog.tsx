@@ -91,16 +91,19 @@ export function UploadDialog({
   // true = the user may upload (approved or exempt).
   const [verifAllowed, setVerifAllowed] = useState<boolean | null>(null);
   const [verifState, setVerifState] = useState<MyVerificationState | null>(null);
+  const [verificationCheckFailed, setVerificationCheckFailed] = useState(false);
   const fetchVerification = useServerFn(getMyVerification);
 
   useEffect(() => {
     if (!open || !user) {
       setVerifAllowed(null);
       setVerifState(null);
+      setVerificationCheckFailed(false);
       return;
     }
     let cancelled = false;
     setVerifAllowed(null);
+    setVerificationCheckFailed(false);
     fetchVerification()
       .then((s) => {
         if (cancelled) return;
@@ -108,9 +111,11 @@ export function UploadDialog({
         setVerifAllowed(s.canUpload);
       })
       .catch(() => {
-        // Transient status-check failure: the server gate still protects every
-        // upload, so don't block the dialog on it.
-        if (!cancelled) setVerifAllowed(true);
+        // Fail closed: a failed status check must never unlock the upload UI.
+        if (!cancelled) {
+          setVerifAllowed(false);
+          setVerificationCheckFailed(true);
+        }
       });
     return () => {
       cancelled = true;
@@ -568,6 +573,30 @@ export function UploadDialog({
           verifAllowed === null ? (
             <div className="flex min-h-[280px] items-center justify-center sm:min-h-[380px]">
               <Loader2 className="size-8 animate-spin text-muted-foreground" />
+            </div>
+          ) : verificationCheckFailed ? (
+            <div className="flex min-h-[280px] flex-col items-center justify-center gap-3 px-6 text-center sm:min-h-[380px]">
+              <p className="font-display text-lg text-foreground">{t("verify.errorTitle")}</p>
+              <p className="max-w-md text-sm text-muted-foreground">{t("verify.errorBody")}</p>
+              <Button
+                variant="secondary"
+                className="mt-2 rounded-full"
+                onClick={() => {
+                  setVerificationCheckFailed(false);
+                  setVerifAllowed(null);
+                  void fetchVerification()
+                    .then((s) => {
+                      setVerifState(s);
+                      setVerifAllowed(s.canUpload);
+                    })
+                    .catch(() => {
+                      setVerifAllowed(false);
+                      setVerificationCheckFailed(true);
+                    });
+                }}
+              >
+                {t("verify.retry")}
+              </Button>
             </div>
           ) : !KYC_ENABLED ? (
             <UploadConfirmationGate

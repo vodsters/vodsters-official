@@ -27,8 +27,9 @@ import { NotificationsBell } from "@/components/vodsters/NotificationsBell";
 import { useI18n, type Lang } from "@/lib/i18n";
 import { useTheme } from "@/lib/theme";
 import { Switch } from "@/components/ui/switch";
-import logoAsset from "@/assets/website-logo-mvp.png.asset.json";
-import blackLogoAsset from "@/assets/website-logo-black-mvp.png.asset.json";
+
+const logoAsset = "/images/website-logo-mvp.png";
+const blackLogoAsset = "/images/website-logo-black-mvp.png";
 
 const LANGUAGES: { value: Lang; label: string }[] = [
   { value: "en", label: "English (EN)" },
@@ -126,14 +127,14 @@ export function TopBar({
         {mobileNav}
         <Link to="/" state={() => ({ homeVisit: Math.random() }) as never} className="flex min-w-0 items-center">
           <img
-            src={logoAsset.url}
+            src={logoAsset}
             alt="Vodsters"
             width={218}
             height={50}
             className="ml-1 h-7 w-auto min-w-0 max-w-full object-contain object-left sm:ml-2 sm:h-11 white:hidden"
           />
           <img
-            src={blackLogoAsset.url}
+            src={blackLogoAsset}
             alt="Vodsters"
             width={880}
             height={364}

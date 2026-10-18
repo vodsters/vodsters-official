@@ -43,15 +43,16 @@ import { recordView, recordAnonView } from "@/lib/views.functions";
 import { getVisitorId } from "@/lib/visitor-id";
 
 import { formatDuration, formatSubscribers, formatViews, relativeDate, streamIframeUrl } from "@/lib/format";
-import viewIcon from "@/assets/view-icon.png.asset.json";
-import viewIconBlack from "@/assets/view-icon-black.png.asset.json";
-import likeIcon from "@/assets/like-icon.png.asset.json";
-import likeIconBlack from "@/assets/like-icon-black.png.asset.json";
-import dislikeIcon from "@/assets/dislike-icon.png.asset.json";
-import dislikeIconBlack from "@/assets/dislike-icon-black.png.asset.json";
-import likeIconOn from "@/assets/like-icon-ON.png.asset.json";
-import dislikeIconOn from "@/assets/dislike-icon-ON.png.asset.json";
-import thumbFallback from "@/assets/thumb-1.jpg";
+const imagePath = (name: string) => `/images/${name}`;
+const viewIcon = imagePath("view-icon.png");
+const viewIconBlack = imagePath("view-icon-black.png");
+const likeIcon = imagePath("like-icon.png");
+const likeIconBlack = imagePath("like-icon-black.png");
+const dislikeIcon = imagePath("dislike-icon.png");
+const dislikeIconBlack = imagePath("dislike-icon-black.png");
+const likeIconOn = imagePath("like-icon-ON.png");
+const dislikeIconOn = imagePath("dislike-icon-ON.png");
+const thumbFallback = "/images/thumb-1.jpg";
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const SITE_URL = "https://vodsters.com";
@@ -603,7 +604,7 @@ function WatchPage() {
 
                 <div className="flex shrink-0 items-center gap-4">
                   <span className="flex items-center gap-2 text-sm font-medium text-foreground">
-                    <img src={(whiteMode ? viewIconBlack : viewIcon).url} alt="" aria-hidden className="size-5 opacity-90" />
+                    <img src={whiteMode ? viewIconBlack : viewIcon} alt="" aria-hidden className="size-5 opacity-90" />
                     {formatViews(episode.rawViews, lang)}
                   </span>
                   <button
@@ -615,7 +616,7 @@ function WatchPage() {
                     className="flex items-center gap-2 text-sm font-medium text-foreground transition-opacity hover:opacity-70"
                   >
                     <img
-                      src={vote === "like" ? likeIconOn.url : (whiteMode ? likeIconBlack : likeIcon).url}
+                      src={vote === "like" ? likeIconOn : (whiteMode ? likeIconBlack : likeIcon)}
                       alt=""
                       aria-hidden
                       className="size-5"
@@ -631,7 +632,7 @@ function WatchPage() {
                     className="flex items-center gap-2 text-sm font-medium text-foreground transition-opacity hover:opacity-70"
                   >
                     <img
-                      src={vote === "dislike" ? dislikeIconOn.url : (whiteMode ? dislikeIconBlack : dislikeIcon).url}
+                      src={vote === "dislike" ? dislikeIconOn : (whiteMode ? dislikeIconBlack : dislikeIcon)}
                       alt=""
                       aria-hidden
                       className="size-5"

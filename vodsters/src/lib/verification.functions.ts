@@ -58,9 +58,24 @@ export const logGateOpened = createServerFn({ method: "POST" })
 export const getMyVerification = createServerFn({ method: "GET" })
   .middleware([requireSupabaseAuth])
   .handler(async ({ context }): Promise<MyVerificationState> => {
-    const { getVerificationRow, isUploadAllowed, hasUploadConfirmation } = await import(
-      "./verification.server"
-    );
+    const {
+      getVerificationRow,
+      isUploadAllowed,
+      hasUploadConfirmation,
+      isUnverifiedUploadTestingEnabled,
+    } = await import("./verification.server");
+    if (isUnverifiedUploadTestingEnabled()) {
+      const canUpload = await isUploadAllowed(context.userId);
+      return {
+        status: canUpload ? "not_started" : "identity_banned",
+        attempts: 0,
+        canUpload,
+        canStart: false,
+        resumeUrl: null,
+        startUrl: null,
+        pendingStage: "unknown",
+      };
+    }
     const row = await getVerificationRow(context.userId);
     const canUpload = await isUploadAllowed(context.userId);
     if (!(await kycOn())) {

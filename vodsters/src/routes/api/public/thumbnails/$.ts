@@ -27,6 +27,7 @@ export const Route = createFileRoute("/api/public/thumbnails/$")({
         }
 
         const { data, error } = await supabaseAdmin.storage.from("thumbnails").download(path);
+        console.log("My path", path, data)
         if (error || !data) {
           return new Response("Not found", { status: 404 });
         }

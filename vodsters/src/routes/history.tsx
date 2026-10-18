@@ -16,7 +16,7 @@ import { formatDuration, formatViews, relativeDate } from "@/lib/format";
 import { useAuth } from "@/hooks/useAuth";
 import { useI18n } from "@/lib/i18n";
 import type { Episode } from "@/data/podcasts";
-import thumbFallback from "@/assets/featured-podcaster.jpg";
+const thumbFallback = "/images/featured-podcaster.jpg";
 
 export const Route = createFileRoute("/history")({
   head: () => ({

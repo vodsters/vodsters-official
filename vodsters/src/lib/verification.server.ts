@@ -16,6 +16,19 @@ export const MAX_ATTEMPTS = 3;
 /** Statuses that allow uploading. */
 export const UPLOAD_ALLOWED_STATUSES: VerificationStatus[] = ["approved", "exempt"];
 
+/** Local/dev-only opt-in. Never expose this server environment variable to the client. */
+function unverifiedUploadTestingEnabled(): boolean {
+  return (
+    process.env["APP_ENV"] === "development" &&
+    process.env["ALLOW_UNVERIFIED_UPLOADS"] === "true"
+  );
+}
+
+/** Server handlers can use this to skip KYC-only status lookups in local testing. */
+export function isUnverifiedUploadTestingEnabled(): boolean {
+  return unverifiedUploadTestingEnabled();
+}
+
 export type VerificationRow = {
   user_id: string;
   status: VerificationStatus;
@@ -52,37 +65,97 @@ export async function getVerificationRow(userId: string): Promise<VerificationRo
  * un-lifted identity ban row. Checked on the server before every upload.
  */
 export async function isUploadAllowed(userId: string): Promise<boolean> {
+  console.log("[UPLOAD 1] Checking KYC configuration");
+
   const { KYC_ENABLED } = await import("./kyc-config");
-  if (!KYC_ENABLED) return !(await isIdentityBlocked(userId));
+  const testingEnabled = unverifiedUploadTestingEnabled();
+
+  console.log("[UPLOAD 2] Configuration", {
+    KYC_ENABLED,
+    testingEnabled,
+  });
+
+  if (!KYC_ENABLED || testingEnabled) {
+    console.log("[UPLOAD 3] Checking identity block");
+    const blocked = await isIdentityBlocked(userId);
+
+    console.log("[UPLOAD 4] Identity block result", { blocked });
+
+    return !blocked;
+  }
+
+  console.log("[UPLOAD 5] Getting verification row");
   const row = await getVerificationRow(userId);
-  if (!(UPLOAD_ALLOWED_STATUSES as string[]).includes(row.status)) return false;
-  if (row.upload_blocked) return false;
+
+  console.log("[UPLOAD 6] Verification row retrieved", {
+    status: row.status,
+    upload_blocked: row.upload_blocked,
+  });
+
+  if (!(UPLOAD_ALLOWED_STATUSES as string[]).includes(row.status)) {
+    console.log("[UPLOAD 7] Upload denied: status not allowed", {
+      status: row.status,
+      allowedStatuses: UPLOAD_ALLOWED_STATUSES,
+    });
+
+    return false;
+  }
+
+  if (row.upload_blocked) {
+    console.log("[UPLOAD 8] Upload denied: upload_blocked is true");
+    return false;
+  }
+
+  console.log("[UPLOAD 9] Querying identity_bans");
+
   const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
-  const { data: ban } = await supabaseAdmin
+
+  const { data: ban, error } = await supabaseAdmin
     .from("identity_bans")
     .select("id")
     .eq("user_id", userId)
     .is("lifted_at", null)
     .maybeSingle();
-  return !ban;
+
+  if (error) {
+    console.error("[UPLOAD ERROR] Failed to query identity_bans", {
+      code: error.code,
+      message: error.message,
+    });
+
+    throw new Error(`Unable to check identity ban status: ${error.message}`);
+  }
+
+  console.log("[UPLOAD 10] Identity ban query completed", {
+    hasActiveBan: !!ban,
+  });
+
+  const allowed = !ban;
+
+  console.log("[UPLOAD 11] Final upload permission", { allowed });
+
+  return allowed;
 }
+
 
 /** True when an identity ban (status, upload block, or active ban row) applies. */
 export async function isIdentityBlocked(userId: string): Promise<boolean> {
   const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
-  const { data: row } = await supabaseAdmin
+  const { data: row, error: rowError } = await supabaseAdmin
     .from("creator_verification")
     .select("status, upload_blocked")
     .eq("user_id", userId)
     .maybeSingle();
+  if (rowError) throw new Error(`Unable to check verification ban status: ${rowError.message}`);
   if (row && (row.status === "identity_banned" || row.upload_blocked)) return true;
-  const { data: ban } = await supabaseAdmin
+  const { data: ban, error: banError } = await supabaseAdmin
     .from("identity_bans")
     .select("id")
     .eq("user_id", userId)
     .is("lifted_at", null)
     .limit(1)
     .maybeSingle();
+  if (banError) throw new Error(`Unable to check identity ban status: ${banError.message}`);
   return !!ban;
 }
 
@@ -100,7 +173,7 @@ export async function hasUploadConfirmation(userId: string): Promise<boolean> {
 /** Throws a user-facing error when the caller may not upload. */
 export async function assertUploadAllowed(userId: string): Promise<void> {
   const { KYC_ENABLED } = await import("./kyc-config");
-  if (!KYC_ENABLED) {
+  if (!KYC_ENABLED || unverifiedUploadTestingEnabled()) {
     if (await isIdentityBlocked(userId)) {
       throw new Error("Your account cannot upload videos. Contact support if you believe this is a mistake.");
     }

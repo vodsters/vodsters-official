@@ -26,9 +26,9 @@ import { SubscribeButton } from "@/components/vodsters/SubscribeButton";
 import { useI18n } from "@/lib/i18n";
 import { formatSubscribers } from "@/lib/format";
 import type { Episode } from "@/data/podcasts";
-import thumbFallback from "@/assets/featured-podcaster.jpg";
-import avatarFallback from "@/assets/avatar-1.jpg";
-import bannerFallback from "@/assets/channel-banner.jpg";
+const thumbFallback = "/images/featured-podcaster.jpg";
+const avatarFallback = "/images/avatar-1.jpg";
+const bannerFallback = "/images/channel-banner.jpg";
 
 const profileQueryOptions = (handle: string) =>
   queryOptions({

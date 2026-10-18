@@ -13,7 +13,7 @@ import { searchChannels, searchPodcasts } from "@/lib/search.functions";
 import { formatDuration, formatSubscribers, formatViews, relativeDate } from "@/lib/format";
 import { useAuth } from "@/hooks/useAuth";
 import { useI18n } from "@/lib/i18n";
-import thumbFallback from "@/assets/featured-podcaster.jpg";
+const thumbFallback = "/images/featured-podcaster.jpg";
 
 const searchSchema = z.object({
   q: z.string().optional(),

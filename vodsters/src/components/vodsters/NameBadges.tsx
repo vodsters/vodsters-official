@@ -1,12 +1,10 @@
 import { useQuery } from "@tanstack/react-query";
-import founderBadge from "@/assets/founder-badge.png.asset.json";
-import verifiedBadge from "@/assets/verified-badge.png.asset.json";
 import { BADGE_ORDER, listAllBadges, type BadgeKind } from "@/lib/badges.functions";
 import { cn } from "@/lib/utils";
 
 const BADGE_META: Record<BadgeKind, { src: string; label: string }> = {
-  founder: { src: founderBadge.url, label: "Founder" },
-  verified: { src: verifiedBadge.url, label: "Verified" },
+  founder: { src: "/images/founder-badge.png", label: "Founder" },
+  verified: { src: "/images/verified-badge.png", label: "Verified" },
 };
 
 /** Shared cache of every granted badge, keyed by user id. */
