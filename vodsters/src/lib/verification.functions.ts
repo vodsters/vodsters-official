@@ -82,7 +82,6 @@ const startSchema = z.object({
       return (
         host === "vodsters.com" ||
         host === "www.vodsters.com" ||
-        host.endsWith(".lovable.app") ||
         host === "localhost"
       );
     } catch {

@@ -10,7 +10,6 @@ import {
 import { useEffect, type ReactNode } from "react";
 
 import appCss from "../styles.css?url";
-import { reportLovableError } from "../lib/lovable-error-reporting";
 import { registerServiceWorker } from "../lib/register-sw";
 import { toast } from "sonner";
 import { Toaster } from "@/components/ui/sonner";
@@ -58,9 +57,6 @@ function ErrorComponent({ error, reset }: { error: unknown; reset: () => void })
   console.error(err);
   const router = useRouter();
   const { t } = useI18n();
-  useEffect(() => {
-    reportLovableError(err, { boundary: "tanstack_root_error_component" });
-  }, [err]);
 
   return (
     <div className="flex min-h-screen items-center justify-center bg-background px-4">

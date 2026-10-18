@@ -1,9 +1,8 @@
 import { useState } from "react";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
-import { lovable } from "@/integrations/lovable/index";
+import { supabase } from "@/integrations/supabase/client";
 import { BANNED_MESSAGE, GENERIC_SIGNIN_MESSAGE, isBannedError } from "@/lib/auth-errors";
-import { enforceBanCheck } from "@/lib/ban-guard";
 import { useI18n } from "@/lib/i18n";
 
 
@@ -23,26 +22,18 @@ export function SignInDialog({
   const signIn = async () => {
     setBusy(true);
     setError(null);
-    const result = await lovable.auth.signInWithOAuth("google", {
-      redirect_uri: window.location.origin,
+    const { error: signInError } = await supabase.auth.signInWithOAuth({
+      provider: "google",
+      options: { redirectTo: window.location.origin },
     });
 
-    if (result.error) {
-      setError(isBannedError(result.error) ? BANNED_MESSAGE : GENERIC_SIGNIN_MESSAGE);
+    if (signInError) {
+      setError(isBannedError(signInError) ? BANNED_MESSAGE : GENERIC_SIGNIN_MESSAGE);
 
       setBusy(false);
       return;
     }
-    if (result.redirected) return;
-
-    if (await enforceBanCheck()) {
-      setError(BANNED_MESSAGE);
-      setBusy(false);
-      return;
-    }
-
-    setBusy(false);
-    onOpenChange(false);
+    // Supabase navigates to Google for OAuth and returns to this app afterward.
   };
 
 

@@ -1,6 +1,6 @@
 /**
  * Single, guarded entry point for service-worker registration.
- * Never registers in dev, inside an iframe, in Lovable preview hosts,
+ * Never registers in dev, inside an iframe,
  * or when the URL carries ?sw=off — and unregisters any stale worker there.
  */
 const SW_URL = "/sw.js";
@@ -12,17 +12,11 @@ function isRefusedContext(): boolean {
   } catch {
     return true;
   }
-  const { hostname, search } = window.location;
+  const { search } = window.location;
   if (new URLSearchParams(search).has("sw") && new URLSearchParams(search).get("sw") === "off") {
     return true;
   }
-  if (hostname.startsWith("id-preview--") || hostname.startsWith("preview--")) return true;
-  const blocked = [
-    "lovableproject.com",
-    "lovableproject-dev.com",
-    "beta.lovable.dev",
-  ];
-  return blocked.some((host) => hostname === host || hostname.endsWith(`.${host}`));
+  return false;
 }
 
 async function unregisterExisting() {

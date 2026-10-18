@@ -157,10 +157,6 @@
   }
 }
 
-#lovable-badge {
-  display: none !important;
-}
-
 /* Video player: always dark over video, regardless of site theme */
 .player-root {
   --player-bg: oklch(0 0 0);
