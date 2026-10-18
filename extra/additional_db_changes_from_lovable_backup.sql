@@ -20,38 +20,67 @@ REVOKE SELECT ON public.subscriptions FROM anon;
 
 --------------------
 
--- channel-images
-create policy "Owners can read their channel images"
-  on storage.objects for select to authenticated
-  using (bucket_id = 'channel-images' and (storage.foldername(name))[1] = (auth.uid())::text);
+-- ========================================================
+-- 1. CLEAN UP: DROP OLD POLICIES TO PREVENT DUPLICATES
+-- ========================================================
+DROP POLICY IF EXISTS "Owners can read their channel images" ON storage.objects;
+DROP POLICY IF EXISTS "Owners can upload their channel images" ON storage.objects;
+DROP POLICY IF EXISTS "Owners can update their channel images" ON storage.objects;
+DROP POLICY IF EXISTS "Owners can delete their channel images" ON storage.objects;
 
-create policy "Owners can upload their channel images"
-  on storage.objects for insert to authenticated
-  with check (bucket_id = 'channel-images' and (storage.foldername(name))[1] = (auth.uid())::text);
+DROP POLICY IF EXISTS "Users can read their own thumbnails" ON storage.objects;
+DROP POLICY IF EXISTS "Users can upload their own thumbnails" ON storage.objects;
+DROP POLICY IF EXISTS "Users can update their own thumbnails" ON storage.objects;
+DROP POLICY IF EXISTS "Users can delete their own thumbnails" ON storage.objects;
 
-create policy "Owners can update their channel images"
-  on storage.objects for update to authenticated
-  using (bucket_id = 'channel-images' and (storage.foldername(name))[1] = (auth.uid())::text)
-  with check (bucket_id = 'channel-images' and (storage.foldername(name))[1] = (auth.uid())::text);
 
-create policy "Owners can delete their channel images"
-  on storage.objects for delete to authenticated
-  using (bucket_id = 'channel-images' and (storage.foldername(name))[1] = (auth.uid())::text);
+-- ========================================================
+-- 2. POLICIES FOR THE "channel-images" BUCKET
+-- ========================================================
 
--- thumbnails (same four, different bucket id)
-create policy "Users can read their own thumbnails"
-  on storage.objects for select to authenticated
-  using (bucket_id = 'thumbnails' and (storage.foldername(name))[1] = (auth.uid())::text);
+-- Public Read: Anyone can view any channel image
+CREATE POLICY "Anyone can read channel images"
+  ON storage.objects FOR SELECT TO public
+  USING (bucket_id = 'channel-images');
 
-create policy "Users can upload their own thumbnails"
-  on storage.objects for insert to authenticated
-  with check (bucket_id = 'thumbnails' and (storage.foldername(name))[1] = (auth.uid())::text);
+-- Owner Insert: Only logged-in users can upload to a folder matching their UID
+CREATE POLICY "Owners can upload their channel images"
+  ON storage.objects FOR INSERT TO authenticated
+  WITH CHECK (bucket_id = 'channel-images' AND (storage.foldername(name))[1] = (auth.uid())::text);
 
-create policy "Users can update their own thumbnails"
-  on storage.objects for update to authenticated
-  using (bucket_id = 'thumbnails' and (storage.foldername(name))[1] = (auth.uid())::text)
-  with check (bucket_id = 'thumbnails' and (storage.foldername(name))[1] = (auth.uid())::text);
+-- Owner Update: Only logged-in owners can overwrite their channel images
+CREATE POLICY "Owners can update their channel images"
+  ON storage.objects FOR UPDATE TO authenticated
+  USING (bucket_id = 'channel-images' AND (storage.foldername(name))[1] = (auth.uid())::text)
+  WITH CHECK (bucket_id = 'channel-images' AND (storage.foldername(name))[1] = (auth.uid())::text);
 
-create policy "Users can delete their own thumbnails"
-  on storage.objects for delete to authenticated
-  using (bucket_id = 'thumbnails' and (storage.foldername(name))[1] = (auth.uid())::text);
+-- Owner Delete: Only logged-in owners can delete their channel images
+CREATE POLICY "Owners can delete their channel images"
+  ON storage.objects FOR DELETE TO authenticated
+  USING (bucket_id = 'channel-images' AND (storage.foldername(name))[1] = (auth.uid())::text);
+
+
+-- ========================================================
+-- 3. POLICIES FOR THE "thumbnails" BUCKET
+-- ========================================================
+
+-- Public Read: Anyone can view any thumbnail
+CREATE POLICY "Anyone can read thumbnails"
+  ON storage.objects FOR SELECT TO public
+  USING (bucket_id = 'thumbnails');
+
+-- Owner Insert: Only logged-in users can upload to a folder matching their UID
+CREATE POLICY "Users can upload their own thumbnails"
+  ON storage.objects FOR INSERT TO authenticated
+  WITH CHECK (bucket_id = 'thumbnails' AND (storage.foldername(name))[1] = (auth.uid())::text);
+
+-- Owner Update: Only logged-in owners can overwrite their thumbnails
+CREATE POLICY "Users can update their own thumbnails"
+  ON storage.objects FOR UPDATE TO authenticated
+  USING (bucket_id = 'thumbnails' AND (storage.foldername(name))[1] = (auth.uid())::text)
+  WITH CHECK (bucket_id = 'thumbnails' AND (storage.foldername(name))[1] = (auth.uid())::text);
+
+-- Owner Delete: Only logged-in owners can delete their thumbnails
+CREATE POLICY "Users can delete their own thumbnails"
+  ON storage.objects FOR DELETE TO authenticated
+  USING (bucket_id = 'thumbnails' AND (storage.foldername(name))[1] = (auth.uid())::text);
