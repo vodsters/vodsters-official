@@ -52,11 +52,6 @@ export function relativeDate(iso: string, lang: Lang = "en"): string {
   return translate(lang, years === 1 ? "date.yearAgo" : "date.yearsAgo", { count: years });
 }
 
-export function streamIframeUrl(subdomain: string | null, uid: string): string {
-  const host = subdomain ?? "customer-videodelivery";
-  return `https://${host}.cloudflarestream.com/${uid}/iframe`;
-}
-
 export function relativeTime(iso: string, lang: Lang = "en"): string {
   const diff = Date.now() - new Date(iso).getTime();
   const minute = 60_000;

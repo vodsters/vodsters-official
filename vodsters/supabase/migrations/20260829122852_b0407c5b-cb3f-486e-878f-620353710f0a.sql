@@ -1,1 +1,0 @@
-ALTER TABLE public.subscriptions ADD CONSTRAINT subscriptions_no_self_follow CHECK (subscriber_id <> creator_id);

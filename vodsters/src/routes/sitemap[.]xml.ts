@@ -1,6 +1,4 @@
 import { createFileRoute } from "@tanstack/react-router";
-import { streamIframeUrl } from "@/lib/format";
-
 const BASE_URL = "https://vodsters.com";
 const PAGE = 1000;
 
@@ -13,10 +11,16 @@ function esc(v: string): string {
     .replace(/'/g, "&apos;");
 }
 
-function thumb(path: string | null, uid: string, sub: string | null): string {
+function r2AssetUrl(key: string | null): string | null {
+  const base = process.env["R2_PUBLIC_BASE_URL"]?.replace(/\/+$/, "");
+  if (!key || !base) return null;
+  return `${base}/${key.split("/").map(encodeURIComponent).join("/")}`;
+}
+
+function thumb(path: string | null, key: string | null): string | null {
   if (path?.startsWith("http")) return path;
   if (path) return `${BASE_URL}${path}`;
-  return `https://${sub ?? "customer-videodelivery"}.cloudflarestream.com/${uid}/thumbnails/thumbnail.jpg`;
+  return r2AssetUrl(key);
 }
 
 type Row = {
@@ -24,8 +28,8 @@ type Row = {
   user_id: string;
   title: string;
   description: string | null;
-  cloudflare_uid: string;
-  customer_subdomain: string | null;
+  r2_playback_key: string | null;
+  r2_thumbnail_key: string | null;
   thumbnail_url: string | null;
   duration_seconds: number | null;
   views: number | null;
@@ -44,7 +48,7 @@ export const Route = createFileRoute("/sitemap.xml")({
           const { data, error } = await client
             .from("podcasts")
             .select(
-              "id, user_id, title, description, cloudflare_uid, customer_subdomain, thumbnail_url, duration_seconds, views, created_at",
+              "id, user_id, title, description, r2_playback_key, r2_thumbnail_key, thumbnail_url, duration_seconds, views, created_at",
             )
             .eq("status", "ready")
             .eq("visibility", "Public")
@@ -85,10 +89,14 @@ export const Route = createFileRoute("/sitemap.xml")({
           const date = new Date(v.created_at).toISOString();
           parts.push(
             `<url><loc>${BASE_URL}/watch/${v.id}</loc><lastmod>${date}</lastmod><video:video>` +
-              `<video:thumbnail_loc>${esc(thumb(v.thumbnail_url, v.cloudflare_uid, v.customer_subdomain))}</video:thumbnail_loc>` +
+              (thumb(v.thumbnail_url, v.r2_thumbnail_key)
+                ? `<video:thumbnail_loc>${esc(thumb(v.thumbnail_url, v.r2_thumbnail_key)!)}</video:thumbnail_loc>`
+                : "") +
               `<video:title>${esc(v.title.slice(0, 100))}</video:title>` +
               `<video:description>${esc(desc)}</video:description>` +
-              `<video:player_loc>${esc(streamIframeUrl(v.customer_subdomain, v.cloudflare_uid))}</video:player_loc>` +
+              (r2AssetUrl(v.r2_playback_key)
+                ? `<video:content_loc>${esc(r2AssetUrl(v.r2_playback_key)!)}</video:content_loc>`
+                : "") +
               (v.duration_seconds && v.duration_seconds > 0
                 ? `<video:duration>${Math.min(28800, Math.round(v.duration_seconds))}</video:duration>`
                 : "") +

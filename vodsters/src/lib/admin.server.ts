@@ -45,15 +45,13 @@ export async function loadAuthUsers(): Promise<AuthUserSummary[]> {
   return out;
 }
 
-/** Deletes podcasts from the database and Cloudflare Stream, plus dependent rows. */
+/** Deletes podcast rows, their R2 objects, and dependent rows. */
 export async function purgePodcasts(ids: string[]): Promise<void> {
   if (ids.length === 0) return;
   const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
-  const { deleteVideo } = await import("./cloudflare-stream.server");
-
   const { data: rows } = await supabaseAdmin
     .from("podcasts")
-    .select("id, cloudflare_uid")
+    .select("id, user_id, r2_original_key, r2_media_prefix, r2_playback_key, r2_thumbnail_key")
     .in("id", ids);
 
   await supabaseAdmin.from("notifications").delete().in("podcast_id", ids);
@@ -64,13 +62,19 @@ export async function purgePodcasts(ids: string[]): Promise<void> {
   const { error } = await supabaseAdmin.from("podcasts").delete().in("id", ids);
   if (error) throw new Error(error.message);
 
+  const { deleteR2Object, deleteR2Prefix } = await import("./r2-upload.server");
   for (const row of rows ?? []) {
-    if (row.cloudflare_uid) {
-      try {
-        await deleteVideo(row.cloudflare_uid);
-      } catch (err) {
-        console.error("[admin] Cloudflare delete failed", row.cloudflare_uid, err);
+    const deletes: Promise<unknown>[] = [];
+    if (row.r2_original_key) {
+      deletes.push(deleteR2Object({ userId: row.user_id, objectKey: row.r2_original_key, bucket: "originals" }));
+    }
+    if (row.r2_media_prefix) {
+      deletes.push(deleteR2Prefix({ userId: row.user_id, prefix: row.r2_media_prefix }));
+    } else {
+      for (const key of [row.r2_playback_key, row.r2_thumbnail_key]) {
+        if (key) deletes.push(deleteR2Object({ userId: row.user_id, objectKey: key, bucket: "media" }));
       }
     }
+    await Promise.allSettled(deletes);
   }
 }

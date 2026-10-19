@@ -441,7 +441,7 @@ function UsersSection({
                       onConfirm({
                         title: `Ban & remove ${user.email}?`,
                         description:
-                          "This blocks the account from logging in and uploading, and permanently deletes all of their videos (database and Cloudflare Stream) and comments. This cannot be undone.",
+                          "This blocks the account from logging in and uploading, and permanently deletes all of their videos (database and R2 storage) and comments. This cannot be undone.",
                         action: () => banMutation.mutate({ userId: user.id, email: user.email }),
                       })
                     }
@@ -538,7 +538,7 @@ function VideosSection({ onConfirm }: { onConfirm: (confirm: Confirm) => void })
                       onConfirm({
                         title: `Delete “${video.title}”?`,
                         description:
-                          "This permanently removes the video from the database and Cloudflare Stream. This cannot be undone.",
+                          "This permanently removes the video from the database and R2 storage. This cannot be undone.",
                         action: () => deleteMutation.mutate(video.id),
                       })
                     }
@@ -831,7 +831,7 @@ function ReportsSection({ onConfirm }: { onConfirm: (confirm: Confirm) => void }
                             : "Delete this comment?",
                         description:
                           group.targetType === "video"
-                            ? "This permanently removes the video from the database and Cloudflare Stream. This cannot be undone."
+                            ? "This permanently removes the video from the database and R2 storage. This cannot be undone."
                             : "This permanently removes the comment and its replies. This cannot be undone.",
                         action: () => deleteMutation.mutate(group),
                       })

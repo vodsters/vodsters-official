@@ -19,7 +19,6 @@ export type AdminVideo = {
   channelName: string | null;
   createdAt: string;
   durationSeconds: number | null;
-  cloudflareUid: string;
 };
 
 export type AdminComment = {
@@ -86,7 +85,7 @@ export const adminListVideos = createServerFn({ method: "POST" })
 
     const { data, error } = await context.supabase
       .from("podcasts")
-      .select("id, title, user_id, channel_name, created_at, duration_seconds, cloudflare_uid")
+      .select("id, title, user_id, channel_name, created_at, duration_seconds")
       .order("created_at", { ascending: false });
     if (error) throw new Error(error.message);
 
@@ -100,7 +99,6 @@ export const adminListVideos = createServerFn({ method: "POST" })
       channelName: row.channel_name,
       createdAt: row.created_at,
       durationSeconds: row.duration_seconds,
-      cloudflareUid: row.cloudflare_uid,
     }));
   });
 

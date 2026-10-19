@@ -10,7 +10,7 @@ import {
   useSuspenseInfiniteQuery,
 } from "@tanstack/react-query";
 import { useInfiniteScroll } from "@/hooks/useInfiniteScroll";
-import { StreamPlayer } from "@/components/vodsters/StreamPlayer";
+import { R2Player } from "@/components/vodsters/R2Player";
 import { TopBar } from "@/components/vodsters/TopBar";
 import { ResponsiveSideNav } from "@/components/vodsters/SideNav";
 import { MobileNavTrigger } from "@/components/vodsters/MobileNavTrigger";
@@ -42,7 +42,7 @@ import { getMyVote, getVoteCounts, setMyVote } from "@/lib/votes.functions";
 import { recordView, recordAnonView } from "@/lib/views.functions";
 import { getVisitorId } from "@/lib/visitor-id";
 
-import { formatDuration, formatSubscribers, formatViews, relativeDate, streamIframeUrl } from "@/lib/format";
+import { formatDuration, formatSubscribers, formatViews, relativeDate } from "@/lib/format";
 const imagePath = (name: string) => `/images/${name}`;
 const viewIcon = imagePath("view-icon.png");
 const viewIconBlack = imagePath("view-icon-black.png");
@@ -57,18 +57,10 @@ const thumbFallback = "/images/thumb-1.jpg";
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const SITE_URL = "https://vodsters.com";
 
-/**
- * Social crawlers need an absolute URL at least ~1200px wide for the large
- * preview card. Custom covers already have a 1200x630 share copy; Cloudflare's
- * automatic frame defaults to a small width, so ask it for a bigger rendition.
- */
+/** Social crawlers need an absolute URL for the large preview card. */
 function shareImageUrl(path: string | null): string | null {
   if (!path) return null;
   if (!path.startsWith("http")) return `${SITE_URL}${path}`;
-  if (path.includes("cloudflarestream.com") && !path.includes("?")) {
-    // Verified: Cloudflare's default frame is 640x360; height must be even.
-    return `${path}?width=1200&height=630&fit=crop`;
-  }
   return path;
 }
 
@@ -107,8 +99,7 @@ type WatchItem = {
   createdAt: string;
   description: string | null;
   avatar: string | null;
-  streamUid: string | null;
-  subdomain: string | null;
+  r2PlaybackUrl: string | null;
 };
 
 type FeedParam = { offset: number; seed?: string };
@@ -160,8 +151,7 @@ export const Route = createFileRoute("/watch/$id")({
         createdAt: row.created_at,
         description: row.description,
         avatar: row.channel_avatar,
-        streamUid: row.cloudflare_uid,
-        subdomain: row.customer_subdomain,
+        r2PlaybackUrl: row.r2PlaybackUrl,
         indexable: row.status === "ready" && row.visibility === "Public",
         durationSeconds: row.duration_seconds ?? null,
       },
@@ -204,7 +194,7 @@ export const Route = createFileRoute("/watch/$id")({
       ],
       links: [{ rel: "canonical", href: canonical }],
       scripts:
-        episode.indexable && episode.streamUid
+        episode.indexable && episode.r2PlaybackUrl
           ? [
               {
                 type: "application/ld+json",
@@ -216,7 +206,7 @@ export const Route = createFileRoute("/watch/$id")({
                   thumbnailUrl: image ? [image] : undefined,
                   uploadDate: new Date(episode.createdAt).toISOString(),
                   duration: isoDuration(episode.durationSeconds),
-                  embedUrl: streamIframeUrl(episode.subdomain, episode.streamUid),
+                  contentUrl: episode.r2PlaybackUrl,
                   url: canonical,
                   interactionStatistic: {
                     "@type": "InteractionCounter",
@@ -526,10 +516,10 @@ function WatchPage() {
         <main className="min-w-0 flex-1 px-4 pb-12 sm:px-6">
           <div className="flex flex-col gap-6 xl:flex-row">
             <section ref={leftRef} className="min-w-0 self-start xl:w-[56%] xl:shrink-0">
-              {episode.streamUid ? (
-                <StreamPlayer
+              {episode.r2PlaybackUrl ? (
+                <R2Player
                   key={podcastId}
-                  src={streamIframeUrl(episode.subdomain, episode.streamUid)}
+                  src={episode.r2PlaybackUrl}
                   title={episode.title}
                   poster={episode.thumbnail}
                   unmuteLabel={t("watch.tapToUnmute")}

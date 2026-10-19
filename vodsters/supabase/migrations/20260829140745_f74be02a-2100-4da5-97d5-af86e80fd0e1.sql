@@ -1,1 +1,0 @@
-REVOKE EXECUTE ON FUNCTION public.enforce_comment_depth() FROM PUBLIC, anon, authenticated;

@@ -23,7 +23,6 @@ export type EditablePodcast = {
   title: string;
   description: string | null;
   category: string;
-  cloudflare_uid: string;
 };
 
 export function EditPodcastDialog({
@@ -73,7 +72,7 @@ export function EditPodcastDialog({
       let ogImagePath: string | null = null;
       if (thumbFile && user) {
         const ext = thumbFile.name.split(".").pop() ?? "jpg";
-        const path = `${user.id}/${podcast.cloudflare_uid}-${Date.now()}.${ext}`;
+        const path = `${user.id}/${podcast.id}-${Date.now()}.${ext}`;
         const { error } = await supabase.storage
           .from("thumbnails")
           .upload(path, thumbFile, { upsert: true, contentType: thumbFile.type });

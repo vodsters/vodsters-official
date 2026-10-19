@@ -1,1 +1,0 @@
-REVOKE EXECUTE ON FUNCTION public.increment_podcast_views() FROM PUBLIC, anon, authenticated;

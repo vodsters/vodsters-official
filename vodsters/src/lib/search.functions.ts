@@ -7,7 +7,7 @@ const querySchema = z.object({
 });
 
 const publicSelect =
-  "id, user_id, title, description, category, cloudflare_uid, customer_subdomain, thumbnail_url, duration_seconds, views, channel_name, channel_avatar, created_at";
+  "id, user_id, title, description, category, r2_thumbnail_key, thumbnail_url, duration_seconds, views, channel_name, channel_avatar, created_at";
 
 function escapeIlike(value: string): string {
   return value.replace(/[%_\\]/g, (m) => `\\${m}`);
@@ -33,7 +33,11 @@ export const searchPodcasts = createServerFn({ method: "GET" })
 
     if (error) throw new Error(error.message);
     const { attachHandles } = await import("./channel-handles.server");
-    return attachHandles(client, rows ?? []);
+    const { publicR2Url } = await import("./r2-public.server");
+    return (await attachHandles(client, rows ?? [])).map((row) => ({
+      ...row,
+      thumbnail_url: row.thumbnail_url ?? publicR2Url(row.r2_thumbnail_key),
+    }));
   });
 
 export type ChannelSearchResult = {

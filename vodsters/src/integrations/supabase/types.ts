@@ -439,14 +439,21 @@ export type Database = {
           category: string
           channel_avatar: string | null
           channel_name: string | null
-          cloudflare_uid: string
           created_at: string
-          customer_subdomain: string | null
           description: string | null
           discord_announced_at: string | null
           duration_seconds: number | null
           id: string
           og_image_url: string | null
+          r2_original_key: string | null
+          r2_playback_key: string | null
+          r2_media_prefix: string | null
+          r2_thumbnail_key: string | null
+          source_size_bytes: number | null
+          processing_error: string | null
+          processing_worker_id: string | null
+          processing_claimed_at: string | null
+          processing_attempts: number
           status: string
           thumbnail_url: string | null
           title: string
@@ -459,14 +466,21 @@ export type Database = {
           category?: string
           channel_avatar?: string | null
           channel_name?: string | null
-          cloudflare_uid: string
           created_at?: string
-          customer_subdomain?: string | null
           description?: string | null
           discord_announced_at?: string | null
           duration_seconds?: number | null
           id?: string
           og_image_url?: string | null
+          r2_original_key?: string | null
+          r2_playback_key?: string | null
+          r2_media_prefix?: string | null
+          r2_thumbnail_key?: string | null
+          source_size_bytes?: number | null
+          processing_error?: string | null
+          processing_worker_id?: string | null
+          processing_claimed_at?: string | null
+          processing_attempts?: number
           status?: string
           thumbnail_url?: string | null
           title: string
@@ -479,14 +493,21 @@ export type Database = {
           category?: string
           channel_avatar?: string | null
           channel_name?: string | null
-          cloudflare_uid?: string
           created_at?: string
-          customer_subdomain?: string | null
           description?: string | null
           discord_announced_at?: string | null
           duration_seconds?: number | null
           id?: string
           og_image_url?: string | null
+          r2_original_key?: string | null
+          r2_playback_key?: string | null
+          r2_media_prefix?: string | null
+          r2_thumbnail_key?: string | null
+          source_size_bytes?: number | null
+          processing_error?: string | null
+          processing_worker_id?: string | null
+          processing_claimed_at?: string | null
+          processing_attempts?: number
           status?: string
           thumbnail_url?: string | null
           title?: string

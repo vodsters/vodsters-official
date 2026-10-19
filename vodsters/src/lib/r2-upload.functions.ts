@@ -63,3 +63,30 @@ export const abortR2Upload = createServerFn({ method: "POST" })
     const { abortR2MultipartUpload } = await import("./r2-upload.server");
     return abortR2MultipartUpload({ ...data, userId: context.userId });
   });
+
+export const verifyR2Original = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((input) => z.object({
+    objectKey: z.string().min(1).max(600),
+    fileSize: z.number().int().positive().max(30 * 1024 * 1024 * 1024),
+  }).parse(input))
+  .handler(async ({ data, context }) => {
+    const { verifyR2OriginalObject } = await import("./r2-upload.server");
+    return verifyR2OriginalObject({
+      userId: context.userId,
+      objectKey: data.objectKey,
+      expectedSize: data.fileSize,
+    });
+  });
+
+export const deleteR2StoredObject = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((input) => z.object({
+    objectKey: z.string().min(1).max(600),
+    bucket: z.enum(["originals", "media"]),
+  }).parse(input))
+  .handler(async ({ data, context }) => {
+    const { deleteR2Object } = await import("./r2-upload.server");
+    await deleteR2Object({ ...data, userId: context.userId });
+    return { ok: true };
+  });

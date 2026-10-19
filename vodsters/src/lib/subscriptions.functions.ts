@@ -124,7 +124,7 @@ export const toggleSubscription = createServerFn({ method: "POST" })
   });
 
 const feedSelect =
-  "id, user_id, title, description, category, cloudflare_uid, customer_subdomain, thumbnail_url, og_image_url, duration_seconds, views, channel_name, channel_avatar, created_at";
+  "id, user_id, title, description, category, r2_playback_key, r2_thumbnail_key, thumbnail_url, og_image_url, duration_seconds, views, channel_name, channel_avatar, created_at";
 
 export const listSubscriptionFeed = createServerFn({ method: "GET" })
   .middleware([requireSupabaseAuth])
@@ -157,7 +157,11 @@ export const listSubscriptionFeed = createServerFn({ method: "GET" })
     if (feedError) throw new Error(feedError.message);
 
     const { attachHandles } = await import("./channel-handles.server");
-    return attachHandles(client, rows ?? []);
+    const { publicR2Url } = await import("./r2-public.server");
+    return (await attachHandles(client, rows ?? [])).map((row) => ({
+      ...row,
+      thumbnail_url: row.thumbnail_url ?? publicR2Url(row.r2_thumbnail_key),
+    }));
   });
 
 export const listMySubscriptions = createServerFn({ method: "GET" })

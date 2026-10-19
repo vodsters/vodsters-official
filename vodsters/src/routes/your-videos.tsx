@@ -23,7 +23,6 @@ import { useAuth } from "@/hooks/useAuth";
 import {
   deleteMyPodcast,
   listMyPodcasts,
-  refreshPodcastStatus,
   updateMyPodcast,
 } from "@/lib/podcasts.functions";
 import { formatDate, formatDuration } from "@/lib/format";
@@ -62,7 +61,7 @@ type PodcastRow = {
   title: string;
   description: string | null;
   category: string;
-  cloudflare_uid: string;
+  r2_original_key: string | null;
   thumbnail_url: string | null;
   duration_seconds: number | null;
   visibility: string;
@@ -81,7 +80,6 @@ function YourPodcastsPage() {
   const queryClient = useQueryClient();
 
   const fetchMine = useServerFn(listMyPodcasts);
-  const refreshStatus = useServerFn(refreshPodcastStatus);
   const removePodcast = useServerFn(deleteMyPodcast);
   const savePodcast = useServerFn(updateMyPodcast);
   const [editing, setEditing] = useState<EditablePodcast | null>(null);
@@ -93,8 +91,7 @@ function YourPodcastsPage() {
   });
 
   const rows = podcastsQuery.data ?? [];
-  // Only rows still encoding are worth asking about. A row marked "error" has no
-  // video left on the host, so polling it would never stop.
+  // The R2 processor updates podcast rows in the database while jobs run.
   const isPolling = (status: string) => status === "processing" || status === "uploading";
   const hasProcessing = rows.some((row) => isPolling(row.status));
 
@@ -117,18 +114,14 @@ function YourPodcastsPage() {
     onError: () => toast.error(t("yours.visibilityFailed")),
   });
 
-  // Poll Cloudflare while any upload is still encoding.
+  // Refresh while the external R2 transcoder is processing uploads.
   useEffect(() => {
     if (!hasProcessing) return;
-    const timer = setInterval(async () => {
-      const pending = rows.filter((row) => isPolling(row.status));
-      await Promise.all(
-        pending.map((row) => refreshStatus({ data: { id: row.id } }).catch(() => null)),
-      );
+    const timer = setInterval(() => {
       void queryClient.invalidateQueries({ queryKey: ["my-podcasts"] });
     }, 5000);
     return () => clearInterval(timer);
-  }, [hasProcessing, rows, refreshStatus, queryClient]);
+  }, [hasProcessing, queryClient]);
 
   useEffect(() => {
     if (uploadParam === "1" && isAuthenticated && !loading) {
@@ -208,7 +201,6 @@ function YourPodcastsPage() {
                         title: item.title,
                         description: item.description,
                         category: item.category,
-                        cloudflare_uid: item.cloudflare_uid,
                       })
                     }
                     onVisibilityChange={(visibility) =>

@@ -3,7 +3,8 @@ import { z } from "zod";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 
 const createSchema = z.object({
-  cloudflareUid: z.string().min(1).max(100),
+  r2OriginalKey: z.string().min(1).max(600),
+  sourceSizeBytes: z.number().int().positive().max(30 * 1024 * 1024 * 1024),
   title: z.string().min(1).max(200),
   description: z.string().max(5000).optional().nullable(),
   category: z.string().min(1).max(60),
@@ -31,42 +32,12 @@ export const createPodcast = createServerFn({ method: "POST" })
     const { assertUploadAllowed } = await import("./verification.server");
     await assertUploadAllowed(context.userId);
 
-    const { getVideoDetails, deleteVideo, ensurePublicPlayback } =
-      await import("./cloudflare-stream.server");
-
-    const { MIN_DURATION_SECONDS, MIN_DURATION_MESSAGE, isOwnerEmail } =
-      await import("./upload-rules");
-
-    // Exemption is based on the authenticated session's verified email claim,
-    // never on client-supplied data.
-    const claims = context.claims as { email?: string };
-    const exempt = isOwnerEmail(claims.email);
-
-    let details = await getVideoDetails(data.cloudflareUid);
-    // Cloudflare only reports a real duration once encoding is done; before that
-    // it can report a placeholder (e.g. -1). Wait for a final, trustworthy value.
-    const finalDuration = () =>
-      details.ready &&
-      typeof details.durationSeconds === "number" &&
-      details.durationSeconds > 0
-        ? details.durationSeconds
-        : null;
-
-    for (let attempt = 0; attempt < 5 && finalDuration() === null; attempt++) {
-      await new Promise((resolve) => setTimeout(resolve, 1500));
-      details = await getVideoDetails(data.cloudflareUid);
-    }
-
-    const duration = finalDuration();
-    // Never delete on a provisional length: only a final duration can fail the
-    // minimum-length rule. Unknown yet => keep the video and save it as processing.
-    if (!exempt && duration !== null && duration < MIN_DURATION_SECONDS) {
-      await deleteVideo(data.cloudflareUid);
-      throw new Error(MIN_DURATION_MESSAGE);
-    }
-
-    // A signed-URL flag would make the player return 401 for every viewer.
-    if (details.requireSignedURLs) await ensurePublicPlayback(data.cloudflareUid);
+    const { verifyR2OriginalObject } = await import("./r2-upload.server");
+    await verifyR2OriginalObject({
+      userId: context.userId,
+      objectKey: data.r2OriginalKey,
+      expectedSize: data.sourceSizeBytes,
+    });
 
     const { data: row, error } = await context.supabase
       .from("podcasts")
@@ -76,14 +47,15 @@ export const createPodcast = createServerFn({ method: "POST" })
         description: data.description ?? null,
         category: data.category,
         visibility: data.visibility,
-        cloudflare_uid: data.cloudflareUid,
-        customer_subdomain: details.subdomain,
-        duration_seconds: duration,
+        r2_original_key: data.r2OriginalKey,
+        r2_media_prefix: `${data.r2OriginalKey.slice(0, data.r2OriginalKey.lastIndexOf("/") + 1)}hls/`,
+        source_size_bytes: data.sourceSizeBytes,
+        duration_seconds: null,
         thumbnail_url: data.thumbnailPath
           ? `/api/public/thumbnails/${data.thumbnailPath}`
-          : details.thumbnail,
+          : null,
         og_image_url: data.ogImagePath ? `/api/public/thumbnails/${data.ogImagePath}` : null,
-        status: details.ready ? "ready" : "processing",
+        status: "processing",
         channel_name: data.channelName ?? null,
         channel_avatar: data.channelAvatar ?? null,
       })
@@ -91,8 +63,6 @@ export const createPodcast = createServerFn({ method: "POST" })
       .single();
 
     if (error) throw new Error(error.message);
-    const { announceIfEligible } = await import("./discord-announce.server");
-    await announceIfEligible(row.id);
     return { id: row.id };
   });
 
@@ -108,6 +78,7 @@ export const listMyPodcasts = createServerFn({ method: "POST" })
 
     const rows = data ?? [];
     if (rows.length === 0) return rows.map((row) => ({ ...row, comment_count: 0 }));
+    const { publicR2Url } = await import("./r2-public.server");
 
     // Owners can't read comments on their private/processing podcasts under RLS,
     // so count with the admin client scoped strictly to their own podcast ids.
@@ -122,51 +93,11 @@ export const listMyPodcasts = createServerFn({ method: "POST" })
     for (const c of comments ?? []) {
       counts.set(c.podcast_id, (counts.get(c.podcast_id) ?? 0) + 1);
     }
-    return rows.map((row) => ({ ...row, comment_count: counts.get(row.id) ?? 0 }));
-  });
-
-export const refreshPodcastStatus = createServerFn({ method: "POST" })
-  .middleware([requireSupabaseAuth])
-  .inputValidator((input) => z.object({ id: z.string().uuid() }).parse(input))
-  .handler(async ({ data, context }) => {
-    const { data: row, error } = await context.supabase
-      .from("podcasts")
-      .select("id, cloudflare_uid, status, thumbnail_url")
-      .eq("id", data.id)
-      .single();
-    if (error) throw new Error(error.message);
-    if (row.status === "ready") return { status: "ready" as const };
-
-    const { getVideoDetails, VideoNotFoundError } = await import("./cloudflare-stream.server");
-
-    let details;
-    try {
-      details = await getVideoDetails(row.cloudflare_uid);
-    } catch (error) {
-      // The video is gone from the host (deleted or an abandoned upload swept).
-      // Mark it failed so the page stops polling and can tell the creator.
-      if (error instanceof VideoNotFoundError) {
-        await context.supabase.from("podcasts").update({ status: "error" }).eq("id", row.id);
-        return { status: "error" as const };
-      }
-      throw error;
-    }
-
-    if (!details.ready) return { status: "processing" as const };
-
-    await context.supabase
-      .from("podcasts")
-      .update({
-        status: "ready",
-        duration_seconds: details.durationSeconds,
-        customer_subdomain: details.subdomain,
-        thumbnail_url: row.thumbnail_url ?? details.thumbnail,
-      })
-      .eq("id", row.id);
-
-    const { announceIfEligible } = await import("./discord-announce.server");
-    await announceIfEligible(row.id);
-    return { status: "ready" as const };
+    return rows.map((row) => ({
+      ...row,
+      thumbnail_url: row.thumbnail_url ?? publicR2Url(row.r2_thumbnail_key),
+      comment_count: counts.get(row.id) ?? 0,
+    }));
   });
 
 export const deleteMyPodcast = createServerFn({ method: "POST" })
@@ -175,7 +106,7 @@ export const deleteMyPodcast = createServerFn({ method: "POST" })
   .handler(async ({ data, context }) => {
     const { data: row, error: lookupError } = await context.supabase
       .from("podcasts")
-      .select("cloudflare_uid, thumbnail_url, og_image_url")
+      .select("r2_original_key, r2_playback_key, r2_media_prefix, r2_thumbnail_key, thumbnail_url, og_image_url")
       .eq("id", data.id)
       .eq("user_id", context.userId)
       .maybeSingle();
@@ -189,7 +120,7 @@ export const deleteMyPodcast = createServerFn({ method: "POST" })
     if (error) throw new Error(error.message);
 
     // Remove only files in this user's thumbnails folder that no remaining
-    // podcast references. Older rows can point at Cloudflare's hosted image.
+    // podcast references.
     if (row) {
       const candidates = [
         ownedThumbnailPath(row.thumbnail_url, context.userId),
@@ -225,9 +156,15 @@ export const deleteMyPodcast = createServerFn({ method: "POST" })
       }
     }
 
-    if (row?.cloudflare_uid) {
-      const { deleteVideo } = await import("./cloudflare-stream.server");
-      await deleteVideo(row.cloudflare_uid);
+    if (row?.r2_original_key || row?.r2_playback_key || row?.r2_thumbnail_key || row?.r2_media_prefix) {
+      const { deleteR2Object, deleteR2Prefix } = await import("./r2-upload.server");
+      const objects = [
+        row.r2_original_key ? { objectKey: row.r2_original_key, bucket: "originals" as const } : null,
+        row.r2_playback_key && !row.r2_media_prefix ? { objectKey: row.r2_playback_key, bucket: "media" as const } : null,
+        row.r2_thumbnail_key && !row.r2_media_prefix ? { objectKey: row.r2_thumbnail_key, bucket: "media" as const } : null,
+      ].filter((object): object is { objectKey: string; bucket: "originals" | "media" } => object !== null);
+      await Promise.all(objects.map((object) => deleteR2Object({ ...object, userId: context.userId })));
+      if (row.r2_media_prefix) await deleteR2Prefix({ userId: context.userId, prefix: row.r2_media_prefix });
     }
     return { ok: true };
   });
@@ -260,8 +197,7 @@ export const updateMyPodcast = createServerFn({ method: "POST" })
     }
 
     // Keep the previous cover URLs so replaced uploaded files can be removed
-    // after the database points at the new files. Cloudflare generated
-    // thumbnails are ignored by ownedThumbnailPath.
+    // after the database points at the new files.
     let previous: { thumbnail_url: string | null; og_image_url: string | null } | null = null;
     if (data.thumbnailPath) {
       const { data: current, error: lookupError } = await context.supabase
@@ -326,7 +262,7 @@ export const updateMyPodcast = createServerFn({ method: "POST" })
   });
 
 const publicSelect =
-  "id, user_id, title, description, category, cloudflare_uid, customer_subdomain, thumbnail_url, og_image_url, duration_seconds, views, channel_name, channel_avatar, created_at, status, visibility";
+  "id, user_id, title, description, category, r2_playback_key, r2_thumbnail_key, thumbnail_url, og_image_url, duration_seconds, views, channel_name, channel_avatar, created_at, status, visibility";
 
 export const getPublicPodcast = createServerFn({ method: "GET" })
   .inputValidator((input) => z.object({ id: z.string().uuid() }).parse(input))
@@ -342,8 +278,15 @@ export const getPublicPodcast = createServerFn({ method: "GET" })
 
     if (!row) return null;
     const { attachHandles } = await import("./channel-handles.server");
+    const { publicR2Url } = await import("./r2-public.server");
     const [withHandle] = await attachHandles(client, [row]);
-    return withHandle ?? null;
+    return withHandle
+      ? {
+          ...withHandle,
+          r2PlaybackUrl: publicR2Url(withHandle.r2_playback_key),
+          thumbnail_url: withHandle.thumbnail_url ?? publicR2Url(withHandle.r2_thumbnail_key),
+        }
+      : null;
   });
 
 // NOTE: returns a deterministic newest-first order. Feeds that want a random
@@ -364,7 +307,11 @@ export const listPublicPodcasts = createServerFn({ method: "GET" }).handler(asyn
 
   if (error) throw new Error(error.message);
   const { attachHandles } = await import("./channel-handles.server");
-  return attachHandles(client, data ?? []);
+  const { publicR2Url } = await import("./r2-public.server");
+  return (await attachHandles(client, data ?? [])).map((row) => ({
+    ...row,
+    thumbnail_url: row.thumbnail_url ?? publicR2Url(row.r2_thumbnail_key),
+  }));
 });
 
 export const listPublicPodcastsByCategory = createServerFn({ method: "GET" })
@@ -385,7 +332,11 @@ export const listPublicPodcastsByCategory = createServerFn({ method: "GET" })
 
     if (error) throw new Error(error.message);
     const { attachHandles } = await import("./channel-handles.server");
-    return attachHandles(client, rows ?? []);
+    const { publicR2Url } = await import("./r2-public.server");
+    return (await attachHandles(client, rows ?? [])).map((row) => ({
+      ...row,
+      thumbnail_url: row.thumbnail_url ?? publicR2Url(row.r2_thumbnail_key),
+    }));
   });
 
 export const listCreatorPodcasts = createServerFn({ method: "GET" })
@@ -404,7 +355,11 @@ export const listCreatorPodcasts = createServerFn({ method: "GET" })
 
     if (error) throw new Error(error.message);
     const { attachHandles } = await import("./channel-handles.server");
-    return attachHandles(client, rows ?? []);
+    const { publicR2Url } = await import("./r2-public.server");
+    return (await attachHandles(client, rows ?? [])).map((row) => ({
+      ...row,
+      thumbnail_url: row.thumbnail_url ?? publicR2Url(row.r2_thumbnail_key),
+    }));
   });
 
 export const FEED_PAGE_SIZE = 24;
@@ -474,7 +429,11 @@ export const listHomeFeed = createServerFn({ method: "GET" })
     if (rowsError) throw new Error(rowsError.message);
 
     const { attachHandles } = await import("./channel-handles.server");
-    const withHandles = await attachHandles(client, rows ?? []);
+    const { publicR2Url } = await import("./r2-public.server");
+    const withHandles = (await attachHandles(client, rows ?? [])).map((row) => ({
+      ...row,
+      thumbnail_url: row.thumbnail_url ?? publicR2Url(row.r2_thumbnail_key),
+    }));
     const byId = new Map(withHandles.map((r) => [r.id, r]));
     const items = pageIds.flatMap((id) => {
       const r = byId.get(id);

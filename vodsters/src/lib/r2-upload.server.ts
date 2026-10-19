@@ -31,10 +31,12 @@ function config() {
   };
 }
 
-function objectUrl(key: string, query?: URLSearchParams): string {
-  const { endpoint, bucket } = config();
+function objectUrl(key: string, query?: URLSearchParams, bucketOverride?: string): string {
+  const { endpoint, bucket: configuredBucket } = config();
+  const bucket = bucketOverride ?? configuredBucket;
   const encodedKey = key.split("/").map(encodeURIComponent).join("/");
-  const url = new URL(`${endpoint}/${encodeURIComponent(bucket)}/${encodedKey}`);
+  const objectPath = key ? `/${encodedKey}` : "";
+  const url = new URL(`${endpoint}/${encodeURIComponent(bucket)}${objectPath}`);
   if (query) url.search = query.toString();
   return url.toString();
 }
@@ -249,4 +251,112 @@ export async function abortR2MultipartUpload(params: { token: string; userId: st
   const response = await client.fetch(objectUrl(session.key, query), { method: "DELETE" });
   if (!response.ok && response.status !== 404) assertSuccess(response, "multipart abort");
   return { ok: true };
+}
+
+/** Confirms an uploaded original exists and is owned by the authenticated user. */
+export async function verifyR2OriginalObject(params: {
+  userId: string;
+  objectKey: string;
+  expectedSize: number;
+}) {
+  if (!params.objectKey.startsWith(`${params.userId}/`)) {
+    throw new Error("R2 object does not belong to this account.");
+  }
+  const { client } = config();
+  const response = await client.fetch(objectUrl(params.objectKey), { method: "HEAD" });
+  assertSuccess(response, "object verification");
+  const size = Number(response.headers.get("content-length"));
+  if (!Number.isSafeInteger(size) || size !== params.expectedSize) {
+    throw new Error("Uploaded R2 file size did not match the selected video.");
+  }
+  return { size };
+}
+
+/** Deletes an object from one of the configured R2 buckets. */
+export async function deleteR2Object(params: {
+  userId: string;
+  objectKey: string;
+  bucket: "originals" | "media";
+}) {
+  if (!params.objectKey.startsWith(`${params.userId}/`)) {
+    throw new Error("R2 object does not belong to this account.");
+  }
+  const bucket = params.bucket === "originals"
+    ? process.env["R2_BUCKET_ORIGINALS"] || "vodsters-originals"
+    : process.env["R2_BUCKET_MEDIA"] || "vodsters-media";
+  const { client } = config();
+  const response = await client.fetch(objectUrl(params.objectKey, undefined, bucket), { method: "DELETE" });
+  if (!response.ok && response.status !== 404) assertSuccess(response, "object deletion");
+}
+
+/** Deletes every media object for a video, including HLS segments. */
+export async function deleteR2Prefix(params: { userId: string; prefix: string }) {
+  if (!params.prefix.startsWith(`${params.userId}/`) || !params.prefix.endsWith("/")) {
+    throw new Error("R2 prefix does not belong to this account.");
+  }
+  const bucket = process.env["R2_BUCKET_MEDIA"] || "vodsters-media";
+  const { client } = config();
+  let continuationToken: string | null = null;
+  do {
+    const query = new URLSearchParams({ "list-type": "2", prefix: params.prefix });
+    if (continuationToken) query.set("continuation-token", continuationToken);
+    const listed = await client.fetch(objectUrl("", query, bucket), { method: "GET" });
+    assertSuccess(listed, "media listing");
+    const xml = await listed.text();
+    const keys = [...xml.matchAll(/<Contents>([\s\S]*?)<\/Contents>/g)]
+      .map((match) => readXmlTag(match[1] ?? "", "Key"))
+      .filter((key): key is string => Boolean(key));
+    if (keys.length > 0) {
+      const body = `<Delete>${keys.map((key) => `<Object><Key>${xmlEscape(key)}</Key></Object>`).join("")}<Quiet>true</Quiet></Delete>`;
+      const response = await client.fetch(objectUrl("", new URLSearchParams({ delete: "" }), bucket), {
+        method: "POST",
+        headers: { "Content-Type": "application/xml" },
+        body,
+      });
+      assertSuccess(response, "media deletion");
+    }
+    continuationToken = readXmlTag(xml, "NextContinuationToken");
+  } while (continuationToken);
+}
+
+/** Aborts stale multipart uploads left behind by closed tabs or expired sessions. */
+export async function sweepStaleR2MultipartUploads(olderThanHours = 24) {
+  const { client } = config();
+  const bucket = process.env["R2_BUCKET_ORIGINALS"] || "vodsters-originals";
+  const cutoff = Date.now() - olderThanHours * 60 * 60 * 1000;
+  let keyMarker: string | null = null;
+  let uploadIdMarker: string | null = null;
+  let aborted = 0;
+
+  do {
+    const query = new URLSearchParams({ uploads: "", "max-uploads": "1000" });
+    if (keyMarker) query.set("key-marker", keyMarker);
+    if (uploadIdMarker) query.set("upload-id-marker", uploadIdMarker);
+    const listed = await client.fetch(objectUrl("", query, bucket), { method: "GET" });
+    assertSuccess(listed, "multipart listing");
+    const xml = await listed.text();
+    const uploads = [...xml.matchAll(/<Upload>([\s\S]*?)<\/Upload>/g)].map((match) => {
+      const block = match[1] ?? "";
+      return {
+        key: readXmlTag(block, "Key"),
+        uploadId: readXmlTag(block, "UploadId"),
+        initiated: readXmlTag(block, "Initiated"),
+      };
+    });
+    for (const upload of uploads) {
+      if (!upload.key || !upload.uploadId || !upload.initiated) continue;
+      const initiatedAt = Date.parse(upload.initiated);
+      if (Number.isFinite(initiatedAt) && initiatedAt < cutoff) {
+        const query = new URLSearchParams({ uploadId: upload.uploadId });
+        const response = await client.fetch(objectUrl(upload.key, query, bucket), { method: "DELETE" });
+        if (!response.ok && response.status !== 404) assertSuccess(response, "stale upload abort");
+        aborted++;
+      }
+    }
+    keyMarker = readXmlTag(xml, "NextKeyMarker");
+    uploadIdMarker = readXmlTag(xml, "NextUploadIdMarker");
+    if (readXmlTag(xml, "IsTruncated") !== "true") break;
+  } while (keyMarker && uploadIdMarker);
+
+  return { aborted };
 }

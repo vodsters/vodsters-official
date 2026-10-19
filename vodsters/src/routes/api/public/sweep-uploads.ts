@@ -2,8 +2,8 @@ import { createFileRoute } from "@tanstack/react-router";
 import { authenticateCronRequest } from "@/integrations/supabase/cron-auth";
 
 /**
- * Scheduled cleanup: removes Cloudflare Stream videos that never finished
- * uploading, so abandoned attempts cannot pile up as "Pending Upload".
+ * Scheduled cleanup: aborts stale multipart uploads left in the private R2
+ * originals bucket after a tab closes or a resumable session expires.
  */
 export const Route = createFileRoute("/api/public/sweep-uploads")({
   server: {
@@ -12,9 +12,9 @@ export const Route = createFileRoute("/api/public/sweep-uploads")({
         const unauthorized = await authenticateCronRequest(request);
         if (unauthorized) return unauthorized;
 
-        const { sweepStalePendingUploads } = await import("@/lib/cloudflare-stream.server");
+        const { sweepStaleR2MultipartUploads } = await import("@/lib/r2-upload.server");
         try {
-          const result = await sweepStalePendingUploads(12);
+          const result = await sweepStaleR2MultipartUploads(24);
           return Response.json(result);
         } catch (error) {
           console.error("[sweep-uploads]", error);

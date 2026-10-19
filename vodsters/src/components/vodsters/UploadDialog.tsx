@@ -11,7 +11,6 @@ import {
 } from "@/components/ui/select";
 import { toast } from "sonner";
 import { supabase } from "@/integrations/supabase/client";
-import { cancelUpload, createUploadUrl, getVideoStatus } from "@/lib/stream.functions";
 import { createPodcast } from "@/lib/podcasts.functions";
 import { buildOgImage, ogPathFor } from "@/lib/og-image";
 import { getUserAvatar, getUserName, useAuth } from "@/hooks/useAuth";
@@ -24,15 +23,21 @@ import {
   readVideoDuration,
 } from "@/lib/upload-rules";
 import {
-  clearUploadSession,
-  fileFingerprint,
-  isPermanentUploadFailure,
-  loadUploadSession,
-  peekUploadSession,
-  pickChunkSize,
-  saveUploadSession,
-  type StoredUploadSession,
-} from "@/lib/upload-session";
+  clearR2UploadSession,
+  loadR2UploadSession,
+  peekR2UploadSession,
+  saveR2UploadSession,
+  type StoredR2UploadSession,
+} from "@/lib/r2-upload-session";
+import { uploadR2MultipartFile } from "@/lib/r2-upload-client";
+import {
+  abortR2Upload,
+  completeR2Upload,
+  createR2UploadSession,
+  deleteR2StoredObject,
+  listR2UploadParts,
+  signR2UploadParts,
+} from "@/lib/r2-upload.functions";
 import { SpeedTracker, formatMegabytes, formatTimeLeft } from "@/lib/upload-progress";
 import { getMyVerification, type MyVerificationState } from "@/lib/verification.functions";
 import { VerificationGate } from "@/components/vodsters/VerificationGate";
@@ -40,10 +45,10 @@ import { UploadConfirmationGate } from "@/components/vodsters/UploadConfirmation
 import { KYC_ENABLED } from "@/lib/kyc-config";
 
 
-/** Turns a tus/upload failure into wording an uploader can act on. */
+/** Turns an R2 upload failure into wording an uploader can act on. */
 function describeUploadError(error: unknown): TranslationKey {
   const raw = error instanceof Error ? error.message : String(error);
-  if (/40[13]|expired|Location/i.test(raw)) return "upload.errLinkExpired";
+  if (/40[13]|expired|signature/i.test(raw)) return "upload.errLinkExpired";
   if (/413|too large|Upload-Length/i.test(raw)) return "upload.errTooLarge";
   if (/network|failed to fetch|Load failed|0\b/i.test(raw)) return "upload.errConnection";
   return "upload.errGeneric";
@@ -60,9 +65,13 @@ export function UploadDialog({
 }) {
   const { user } = useAuth();
   const { t, lang } = useI18n();
-  const getUploadUrl = useServerFn(createUploadUrl);
   const savePodcast = useServerFn(createPodcast);
-  const cancelStreamUpload = useServerFn(cancelUpload);
+  const createR2Session = useServerFn(createR2UploadSession);
+  const signR2Parts = useServerFn(signR2UploadParts);
+  const listR2Parts = useServerFn(listR2UploadParts);
+  const completeR2 = useServerFn(completeR2Upload);
+  const abortR2Session = useServerFn(abortR2Upload);
+  const deleteR2Object = useServerFn(deleteR2StoredObject);
 
   const [step, setStep] = useState<"select" | "details">("select");
   const [dragging, setDragging] = useState(false);
@@ -71,13 +80,10 @@ export function UploadDialog({
   const [category, setCategory] = useState<string>(PODCAST_CATEGORIES[0]!);
   const [progress, setProgress] = useState(0);
   const [uploadError, setUploadError] = useState<string | null>(null);
-  const [videoUid, setVideoUid] = useState<string | null>(null);
+  const [r2ObjectKey, setR2ObjectKey] = useState<string | null>(null);
   const [posting, setPosting] = useState(false);
   const [checking, setChecking] = useState(false);
   const [retrying, setRetrying] = useState(false);
-  // Set when the video behind this upload no longer exists on Cloudflare, so
-  // Post must not be offered against a dead video id.
-  const [postBlocked, setPostBlocked] = useState(false);
   // Byte counters and the smoothed "time left" estimate shown while sending.
   const [bytesSent, setBytesSent] = useState(0);
   const [bytesTotal, setBytesTotal] = useState(0);
@@ -85,7 +91,7 @@ export function UploadDialog({
   const [sending, setSending] = useState(false);
   const speedRef = useRef(new SpeedTracker());
   // An unfinished session left over from a previous visit (e.g. a closed tab).
-  const [recovery, setRecovery] = useState<StoredUploadSession | null>(null);
+  const [recovery, setRecovery] = useState<StoredR2UploadSession | null>(null);
 
   // Identity-verification gate: null = still checking, false = gate shown,
   // true = the user may upload (approved or exempt).
@@ -126,25 +132,18 @@ export function UploadDialog({
   const fileInput = useRef<HTMLInputElement>(null);
   const thumbInput = useRef<HTMLInputElement>(null);
   const [thumbFile, setThumbFile] = useState<File | null>(null);
-  const uploadRef = useRef<{ abort: (shouldTerminate?: boolean) => Promise<void> } | null>(null);
+  const uploadRef = useRef<AbortController | null>(null);
   const cancelledRef = useRef(false);
-  // Cloudflare video id reserved for this upload, known as soon as the direct
-  // upload URL is created (before the bytes finish sending).
-  const pendingUidRef = useRef<string | null>(null);
+  // The upload session allows the browser to resume individual multipart parts.
+  const pendingR2SessionRef = useRef<StoredR2UploadSession | null>(null);
+  const completedObjectRef = useRef<string | null>(null);
   // True only once THIS dialog session has actually begun sending a file. Closing
   // the dialog without starting anything must never touch a saved session.
   const attemptStartedRef = useRef(false);
   const postedRef = useRef(false);
   // The chosen file is kept so "Try again" can resume the same upload session.
   const fileRef = useRef<File | null>(null);
-  const permanentFailureRef = useRef(false);
   const [resumed, setResumed] = useState(false);
-  // Cloudflare encoding progress, polled after the bytes finish sending.
-  const [processPct, setProcessPct] = useState<number | null>(null);
-  const [processReady, setProcessReady] = useState(false);
-  const [processState, setProcessState] = useState<string | null>(null);
-  const fetchVideoStatus = useServerFn(getVideoStatus);
-
   const [thumbPreview, setThumbPreview] = useState<string | null>(null);
   useEffect(() => {
     if (!thumbFile) {
@@ -156,39 +155,27 @@ export function UploadDialog({
     return () => URL.revokeObjectURL(url);
   }, [thumbFile]);
 
-  // Aborts the in-flight browser upload and asks Cloudflare Stream to delete the
-  // incomplete video so an abandoned upload never consumes storage.
+  // Stop a multipart transfer or remove its completed original if the user
+  // closes the dialog before saving the podcast row.
   const abortAndCleanup = () => {
     const upload = uploadRef.current;
     uploadRef.current = null;
-    // Mark the attempt cancelled even when the transfer object does not exist
-    // yet: the start sequence checks this flag after every await, so a cancel
-    // during those first seconds can no longer keep running in the background.
     if (!postedRef.current) cancelledRef.current = true;
-    if (upload) {
-      void upload.abort(true).catch(() => {
-        /* already stopped */
-      });
-    }
+    upload?.abort();
+    if (postedRef.current) return;
 
-    // The id may not be in memory yet (cancelled while the slot was being
-    // created); the saved session knows it in that case.
-    // The saved session is only a fallback for an upload started here whose id is
-    // not in memory yet. Without an attempt, a leftover session belongs to the
-    // recovery notice and must survive an ordinary dialog close.
-    const uid =
-      pendingUidRef.current ?? (attemptStartedRef.current ? peekUploadSession()?.uid : null) ?? null;
-    pendingUidRef.current = null;
-    if (uid && !postedRef.current) {
-      // Only forget the saved session once the delete is confirmed; if it fails
-      // the session survives so the recovery notice can still discard it.
-      void cancelStreamUpload({ data: { uid } })
-        .then(() => {
-          clearUploadSession();
-        })
-        .catch(() => {
-          /* best effort cleanup — session kept for the recovery notice */
-        });
+    const session = pendingR2SessionRef.current ?? (attemptStartedRef.current ? peekR2UploadSession() : null);
+    const completedKey = completedObjectRef.current;
+    pendingR2SessionRef.current = null;
+    completedObjectRef.current = null;
+    if (session) {
+      void abortR2Session({ data: { token: session.sessionToken } })
+        .then(() => clearR2UploadSession())
+        .catch(() => { /* retain session so recovery remains possible */ });
+    } else if (completedKey) {
+      void deleteR2Object({ data: { objectKey: completedKey, bucket: "originals" } })
+        .then(() => clearR2UploadSession())
+        .catch(() => { /* best effort cleanup */ });
     }
   };
 
@@ -204,15 +191,13 @@ export function UploadDialog({
     // The cancelled flag is intentionally NOT cleared here: a start sequence may
     // still be waiting on a network call and must see that it was cancelled.
     // startUpload clears it when a new attempt begins.
-    setVideoUid(null);
+    setR2ObjectKey(null);
     setThumbFile(null);
     setPosting(false);
     postedRef.current = false;
     attemptStartedRef.current = false;
     fileRef.current = null;
-    permanentFailureRef.current = false;
     setResumed(false);
-    setPostBlocked(false);
     setSending(false);
     setBytesSent(0);
     setBytesTotal(0);
@@ -263,13 +248,9 @@ export function UploadDialog({
     setProgress(0);
     setUploadError(null);
     setRetrying(false);
-    setVideoUid(null);
-    setProcessPct(null);
-    setProcessReady(false);
-    setProcessState(null);
+    setR2ObjectKey(null);
     cancelledRef.current = false;
     attemptStartedRef.current = true;
-    permanentFailureRef.current = false;
     setBytesSent(0);
     setBytesTotal(file.size);
     setEtaSeconds(null);
@@ -277,117 +258,60 @@ export function UploadDialog({
     setSending(true);
 
     try {
-      // Reuse the session saved for this exact file, so a retry (or a reopened
-      // page) continues the SAME Cloudflare upload instead of creating another
-      // "pending upload" copy.
-      const stored = loadUploadSession(file);
-      let uploadUrl: string;
-      let uid: string;
+      const stored = loadR2UploadSession(file);
+      let session: StoredR2UploadSession;
       if (stored) {
-        uploadUrl = stored.uploadUrl;
-        uid = stored.uid;
+        session = stored;
         setResumed(true);
       } else {
-        // A saved session for a DIFFERENT file can never be continued: delete
-        // its half-uploaded video instead of orphaning it on Cloudflare.
-        const orphan = peekUploadSession();
+        const orphan = peekR2UploadSession();
         if (orphan) {
-          clearUploadSession();
+          clearR2UploadSession();
           toast.info(t("upload.freshStart"));
-          void cancelStreamUpload({ data: { uid: orphan.uid } }).catch(() => {
-            /* best effort cleanup */
-          });
+          void abortR2Session({ data: { token: orphan.sessionToken } }).catch(() => {});
         }
-        const created = await getUploadUrl({
-          data: { fileName: file.name, fileSize: file.size },
+        const created = await createR2Session({
+          data: { fileName: file.name, contentType: file.type, fileSize: file.size },
         });
-        uploadUrl = created.uploadUrl;
-        uid = created.uid;
+        session = { ...created, fingerprint: "", fileName: file.name, createdAt: Date.now() };
+        saveR2UploadSession(created, file);
         setResumed(false);
-        saveUploadSession({
-          fingerprint: fileFingerprint(file),
-          uid,
-          uploadUrl,
-          fileName: file.name,
-        });
       }
+      pendingR2SessionRef.current = session;
       setRecovery(null);
 
-      pendingUidRef.current = uid;
-
-      // Cancelled while the upload slot was being created: delete the entry that
-      // was just made instead of starting a transfer nobody is watching.
       if (cancelledRef.current) {
-        pendingUidRef.current = null;
         setSending(false);
-        void cancelStreamUpload({ data: { uid } })
-          .then(() => {
-            clearUploadSession();
-          })
-          .catch(() => {
-            /* best effort cleanup */
-          });
+        void abortR2Session({ data: { token: session.sessionToken } }).catch(() => {});
         return;
       }
 
-      // Resumable (tus) upload: the file is sent in chunks straight to
-      // Cloudflare Stream, so a dropped mobile connection, a locked screen or a
-      // very large file no longer fails the whole upload.
-      const { Upload: TusUpload } = await import("tus-js-client");
-
-      // Cancelled while the transfer library was loading: same treatment.
-      if (cancelledRef.current) {
-        pendingUidRef.current = null;
-        setSending(false);
-        void cancelStreamUpload({ data: { uid } })
-          .then(() => {
-            clearUploadSession();
-          })
-          .catch(() => {
-            /* best effort cleanup */
-          });
-        return;
-      }
-
-      await new Promise<void>((resolve, reject) => {
-        const upload = new TusUpload(file, {
-          uploadUrl,
-          chunkSize: pickChunkSize(),
-          retryDelays: [0, 3000, 6000, 12000, 24000],
-          metadata: { name: file.name, filetype: file.type },
-          onShouldRetry: (error) => {
-            // A dead or expired session can never accept more bytes — stop
-            // instead of hammering it and later starting a duplicate upload.
-            if (isPermanentUploadFailure(error)) {
-              permanentFailureRef.current = true;
-              return false;
-            }
-            setRetrying(true);
-            return true;
-          },
-          onProgress: (sent, total) => {
-            setRetrying(false);
-            setProgress(Math.min(99, Math.round((sent / total) * 100)));
-            setBytesSent(sent);
-            setBytesTotal(total);
-            setEtaSeconds(speedRef.current.sample(sent, total));
-          },
-
-          onSuccess: () => resolve(),
-          onError: (error) => reject(error),
-        });
-        uploadRef.current = upload;
-        upload.start();
-      });
+      const controller = new AbortController();
+      uploadRef.current = controller;
+      const result = await uploadR2MultipartFile(file, session, {
+        listParts: async (token) => listR2Parts({ data: { token } }),
+        signParts: async (token, partNumbers) => signR2Parts({ data: { token, partNumbers } }),
+        complete: async (token, parts) => {
+          return completeR2({ data: { token, parts } });
+        },
+      }, (sent, total) => {
+        setRetrying(false);
+        setProgress(Math.min(99, Math.round((sent / total) * 100)));
+        setBytesSent(sent);
+        setBytesTotal(total);
+        setEtaSeconds(speedRef.current.sample(sent, total));
+      }, controller.signal);
 
       uploadRef.current = null;
+      pendingR2SessionRef.current = null;
+      completedObjectRef.current = result.objectKey;
       setRetrying(false);
       setSending(false);
       setProgress(100);
       setBytesSent(file.size);
       setEtaSeconds(null);
-      setVideoUid(uid);
-      clearUploadSession();
+      setR2ObjectKey(result.objectKey);
+      clearR2UploadSession();
     } catch (error) {
       if (cancelledRef.current) {
         setSending(false);
@@ -398,25 +322,6 @@ export function UploadDialog({
       setEtaSeconds(null);
       uploadRef.current = null;
 
-
-      const permanent = permanentFailureRef.current || isPermanentUploadFailure(error);
-      if (permanent) {
-        // Session is unusable: drop it and delete the half-uploaded video so it
-        // cannot linger on Cloudflare as a stuck "pending upload".
-        const uid = pendingUidRef.current;
-        pendingUidRef.current = null;
-        fileRef.current = null;
-        clearUploadSession();
-        if (uid) {
-          void cancelStreamUpload({ data: { uid } }).catch(() => {
-            /* best effort cleanup */
-          });
-        }
-        const message = t("upload.errSendAgain");
-        setUploadError(message);
-        toast.error(message);
-        return;
-      }
 
       const message = t(describeUploadError(error));
       setUploadError(message);
@@ -432,14 +337,15 @@ export function UploadDialog({
   };
 
   const handlePost = async () => {
-    if (!videoUid || !title.trim() || !processReady || postBlocked) return;
+    if (!r2ObjectKey || !title.trim()) return;
     setPosting(true);
     try {
       let thumbnailPath: string | null = null;
       let ogImagePath: string | null = null;
       if (thumbFile && user) {
         const ext = thumbFile.name.split(".").pop() ?? "jpg";
-        const path = `${user.id}/${videoUid}.${ext}`;
+        const uploadId = r2ObjectKey.split("/").at(-2) ?? crypto.randomUUID();
+        const path = `${user.id}/${uploadId}.${ext}`;
         const { error } = await supabase.storage
           .from("thumbnails")
           .upload(path, thumbFile, { upsert: true, contentType: thumbFile.type });
@@ -461,7 +367,8 @@ export function UploadDialog({
 
       await savePodcast({
         data: {
-          cloudflareUid: videoUid,
+          r2OriginalKey: r2ObjectKey,
+          sourceSizeBytes: fileRef.current?.size ?? 0,
           title: title.trim(),
           description: description.trim() || null,
           category,
@@ -474,57 +381,20 @@ export function UploadDialog({
       });
 
       postedRef.current = true;
+      completedObjectRef.current = null;
       toast.success(t("upload.posted"));
       onUploaded?.();
       handleOpenChange(false);
     } catch (error) {
       const raw = error instanceof Error ? error.message : "";
-      // The video is gone on Cloudflare (deleted or expired): posting this id can
-      // never succeed, so stop offering it and say so in plain words.
-      if (/not found|404/i.test(raw)) {
-        setPostBlocked(true);
-        setUploadError(t("upload.gone"));
-        toast.error(t("upload.gone"));
-        return;
-      }
       toast.error(raw || t("upload.saveFailed"));
     } finally {
       setPosting(false);
     }
   };
 
-  const uploadDone = progress === 100 && Boolean(videoUid);
+  const uploadDone = progress === 100 && Boolean(r2ObjectKey);
 
-  // Poll Cloudflare for real encoding progress once the upload finishes, so the
-  // uploader can see how far processing has got instead of a blank wait.
-  useEffect(() => {
-    if (!uploadDone || !videoUid || processReady) return;
-    let cancelled = false;
-    let timer: ReturnType<typeof setTimeout>;
-
-    const poll = async () => {
-      try {
-        const status = await fetchVideoStatus({ data: { uid: videoUid } });
-        if (cancelled) return;
-        setProcessState(status.state ?? null);
-        if (typeof status.pctComplete === "number") setProcessPct(status.pctComplete);
-        if (status.ready) {
-          setProcessPct(100);
-          setProcessReady(true);
-          return;
-        }
-      } catch {
-        /* transient — keep polling */
-      }
-      if (!cancelled) timer = setTimeout(poll, 3000);
-    };
-
-    void poll();
-    return () => {
-      cancelled = true;
-      clearTimeout(timer);
-    };
-  }, [uploadDone, videoUid, processReady, fetchVideoStatus]);
 
   // Closing the tab mid-upload loses the transfer (the browser cannot re-read
   // the file later), so confirm before leaving. Browsers show their own wording.
@@ -542,18 +412,16 @@ export function UploadDialog({
   // On opening the picker, surface an upload left unfinished by a previous visit.
   useEffect(() => {
     if (!open || step !== "select") return;
-    setRecovery(peekUploadSession());
+    setRecovery(peekR2UploadSession());
   }, [open, step]);
 
-  /** Throws away the unfinished upload and deletes it from Cloudflare. */
+  /** Throws away the unfinished R2 multipart upload. */
   const handleDiscardRecovery = () => {
     const session = recovery;
     setRecovery(null);
-    clearUploadSession();
+    clearR2UploadSession();
     if (session) {
-      void cancelStreamUpload({ data: { uid: session.uid } }).catch(() => {
-        /* best effort cleanup */
-      });
+      void abortR2Session({ data: { token: session.sessionToken } }).catch(() => {});
     }
     toast.success(t("upload.discarded"));
   };
@@ -769,20 +637,10 @@ export function UploadDialog({
                   {uploadError ? (
                     <span className="text-destructive">{uploadError}</span>
                   ) : uploadDone ? (
-                    processReady ? (
-                      <>
-                        <Upload className="size-4" />
-                        {t("upload.readyToPost")}
-                      </>
-                    ) : (
-                      <>
-                        <Loader2 className="size-4 animate-spin" />
-                    {processState === "queued"
-                      ? t("upload.queued")
-                      : t("upload.processingPct", { pct: Math.round(processPct ?? 0) })}
-
-                      </>
-                    )
+                    <>
+                      <Upload className="size-4" />
+                      {t("upload.readyToPost")}
+                    </>
                   ) : retrying ? (
                     <>
                       <Loader2 className="size-4 animate-spin" />
@@ -815,7 +673,7 @@ export function UploadDialog({
                   <div
                     className="h-full rounded-full bg-primary transition-all"
                     style={{
-                      width: `${uploadDone ? (processReady ? 100 : Math.round(processPct ?? 0)) : progress}%`,
+                      width: `${progress}%`,
 
                     }}
                   />
@@ -843,18 +701,14 @@ export function UploadDialog({
                     {t("common.tryAgain")}
                   </Button>
                 )}
-                {!postBlocked && (
-                  <Button
-                    // Posting before processing finishes would read a provisional
-                    // video length, so wait for Cloudflare to report "ready".
-                    disabled={!uploadDone || !processReady || !title.trim() || posting}
-                    title={uploadDone && !processReady ? t("upload.waitProcessing") : undefined}
+                <Button
+                    // Submit this source video to the FFmpeg processing queue.
+                    disabled={!uploadDone || !title.trim() || posting}
                     className="w-full flex-1 rounded-full bg-foreground px-6 text-background hover:bg-foreground/90 sm:w-auto"
                     onClick={() => void handlePost()}
                   >
                     {posting ? t("upload.posting") : t("upload.post")}
-                  </Button>
-                )}
+                </Button>
               </div>
             </div>
           </>

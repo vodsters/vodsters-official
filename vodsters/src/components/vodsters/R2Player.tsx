@@ -50,14 +50,14 @@ function fmt(sec: number): string {
 const SPEEDS = [0.5, 0.75, 1, 1.25, 1.5, 2];
 type Level = { index: number; height: number };
 
-export function StreamPlayer({
+export function R2Player({
   src,
   title,
   poster,
   unmuteLabel,
   onPlay,
 }: {
-  /** Cloudflare iframe URL; the HLS manifest is derived from it. */
+  /** Public HLS master playlist URL produced by the R2 transcoder. */
   src: string;
   title: string;
   poster?: string | null;
@@ -65,7 +65,7 @@ export function StreamPlayer({
   onPlay: () => void;
 }) {
   const { t } = useI18n();
-  const manifest = src.replace(/\/iframe$/, "/manifest/video.m3u8");
+  const manifest = src;
   const wrapRef = useRef<HTMLDivElement>(null);
   const videoRef = useRef<HTMLVideoElement>(null);
   const hlsRef = useRef<Hls | null>(null);
@@ -140,7 +140,7 @@ export function StreamPlayer({
           });
           hls.on(HlsCtor.Events.ERROR, (_e, d) => {
             if (d.fatal && !cancelled) {
-              console.error("[player] stream error, using Cloudflare player:", d.details);
+              console.error("[player] R2 HLS playback failed:", d.details);
               hls.destroy();
               setFallback(true);
             }
@@ -313,15 +313,9 @@ export function StreamPlayer({
 
   if (fallback) {
     return (
-      <div className="relative overflow-hidden bg-[color:var(--player-bg)]">
-        <iframe
-          src={`${src}?autoplay=true`}
-          title={title}
-          allow="accelerometer; gyroscope; autoplay; encrypted-media; picture-in-picture;"
-          allowFullScreen
-          onLoad={() => onPlayRef.current()}
-          className="aspect-video w-full border-0"
-        />
+      <div className="relative grid aspect-video place-items-center overflow-hidden bg-[color:var(--player-bg)] text-sm text-[color:var(--player-fg)]">
+        {poster && <img src={poster} alt="" className="absolute inset-0 size-full object-cover opacity-30" />}
+        <p className="relative rounded bg-black/70 px-4 py-2">{t("watch.notLoaded")}</p>
       </div>
     );
   }
