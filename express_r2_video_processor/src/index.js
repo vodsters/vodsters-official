@@ -20,6 +20,7 @@ for (const name of required) if (!process.env[name]) throw new Error(`Missing re
 
 const port = Number(process.env.PORT || 3001);
 const pollMs = Math.max(1000, Number(process.env.POLL_INTERVAL_MS || 10000));
+const idleLogIntervalMs = Math.max(pollMs, Number(process.env.IDLE_LOG_INTERVAL_MS || 60000));
 const workerId = process.env.WORKER_ID || `worker-${randomUUID()}`;
 const originalsBucket = process.env.R2_BUCKET_ORIGINALS || "vodsters-originals";
 const mediaBucket = process.env.R2_BUCKET_MEDIA || "vodsters-media";
@@ -39,20 +40,55 @@ const server = app.listen(port, "0.0.0.0", () => console.log(`[processor] ${work
 const variants = [
   { height: 1080, bandwidth: 5000000, maxrate: "5350k", bufsize: "7500k" },
   { height: 720, bandwidth: 2800000, maxrate: "2996k", bufsize: "4200k" },
+  { height: 480, bandwidth: 1400000, maxrate: "1498k", bufsize: "2100k" },
   { height: 360, bandwidth: 900000, maxrate: "990k", bufsize: "1350k" },
-  { height: 300, bandwidth: 650000, maxrate: "715k", bufsize: "975k" },
 ];
+
 const minDurationSeconds = 300;
 const exemptEmail = "santyofff@gmail.com";
 
-function run(binary, args) {
+function run(binary, args, { podcastId, label } = {}) {
   return new Promise((resolve, reject) => {
+    const startedAt = Date.now();
     const child = spawn(binary, args, { stdio: ["ignore", "ignore", "pipe"] });
     let stderr = "";
+    let settled = false;
+    console.log(`[job ${podcastId}] ${binary} ${label} started`);
+    const progress = setInterval(() => {
+      console.log(`[job ${podcastId}] ${binary} ${label} still running (${Math.round((Date.now() - startedAt) / 1000)}s elapsed)`);
+    }, Math.max(5000, Number(process.env.PROCESSING_PROGRESS_LOG_INTERVAL_MS || 30000)));
+    progress.unref();
     child.stderr.on("data", (chunk) => { stderr = (stderr + chunk.toString()).slice(-12000); });
-    child.once("error", reject);
-    child.once("close", (code) => code === 0 ? resolve() : reject(new Error(`${binary} exited ${code}: ${stderr}`)));
+    child.once("error", (error) => {
+      settled = true;
+      clearInterval(progress);
+      reject(error);
+    });
+    child.once("close", (code) => {
+      if (settled) return;
+      clearInterval(progress);
+      const elapsedSeconds = Math.round((Date.now() - startedAt) / 1000);
+      if (code === 0) {
+        console.log(`[job ${podcastId}] ${binary} ${label} finished (${elapsedSeconds}s)`);
+        resolve();
+      } else {
+        reject(new Error(`${binary} ${label} exited ${code} after ${elapsedSeconds}s: ${stderr}`));
+      }
+    });
   });
+}
+
+async function withProgress(podcastId, label, operation) {
+  const startedAt = Date.now();
+  const interval = setInterval(() => {
+    console.log(`[job ${podcastId}] ${label} still running (${Math.round((Date.now() - startedAt) / 1000)}s elapsed)`);
+  }, Math.max(5000, Number(process.env.PROCESSING_PROGRESS_LOG_INTERVAL_MS || 30000)));
+  interval.unref();
+  try {
+    return await operation();
+  } finally {
+    clearInterval(interval);
+  }
 }
 
 async function downloadSource(key, destination) {
@@ -157,8 +193,13 @@ async function processJob(job) {
   const prefix = job.r2_media_prefix;
   try {
     if (!job.r2_original_key || !prefix || !prefix.startsWith(`${job.user_id}/`)) throw new Error("Podcast has invalid R2 source or output keys");
-    await downloadSource(job.r2_original_key, sourcePath);
+    console.log(`[job ${job.id}] downloading original from R2`, { key: job.r2_original_key, bucket: originalsBucket });
+    const downloadStartedAt = Date.now();
+    await withProgress(job.id, "downloading original from R2", () => downloadSource(job.r2_original_key, sourcePath));
+    console.log(`[job ${job.id}] original download finished (${Math.round((Date.now() - downloadStartedAt) / 1000)}s)`);
+    console.log(`[job ${job.id}] probing source with ffprobe`);
     const metadata = await probe(sourcePath);
+    console.log(`[job ${job.id}] source probe finished`, { durationSeconds: Math.round(metadata.duration), width: metadata.width, height: metadata.height });
     const { data: auth } = await supabase.auth.admin.getUserById(job.user_id);
     if (metadata.duration < minDurationSeconds && auth.user?.email?.toLowerCase() !== exemptEmail) {
       await s3.send(new DeleteObjectCommand({ Bucket: originalsBucket, Key: job.r2_original_key }));
@@ -174,32 +215,44 @@ async function processJob(job) {
       await (await import("node:fs/promises")).mkdir(dir);
       const playlistPath = path.join(dir, "index.m3u8");
       const segmentPattern = path.join(dir, "segment_%05d.ts");
-      await run("ffmpeg", ["-hide_banner", "-loglevel", "error", "-y", "-i", sourcePath, "-map", "0:v:0", "-map", "0:a:0?", "-vf", `scale=-2:min(${rendition.height}\\,ih)`, "-c:v", "libx264", "-preset", process.env.FFMPEG_PRESET || "veryfast", "-profile:v", "high", "-pix_fmt", "yuv420p", "-b:v", `${Math.round(rendition.bandwidth * 0.88 / 1000)}k`, "-maxrate", rendition.maxrate, "-bufsize", rendition.bufsize, "-g", "180", "-keyint_min", "180", "-sc_threshold", "0", "-force_key_frames", "expr:gte(t,n_forced*6)", "-c:a", "aac", "-b:a", "128k", "-ac", "2", "-f", "hls", "-hls_time", "6", "-hls_playlist_type", "vod", "-hls_flags", "independent_segments", "-hls_segment_filename", segmentPattern, playlistPath]);
+      await run("ffmpeg", ["-hide_banner", "-loglevel", "error", "-y", "-i", sourcePath, "-map", "0:v:0", "-map", "0:a:0?", "-vf", `scale=-2:min(${rendition.height}\\,ih)`, "-c:v", "libx264", "-preset", process.env.FFMPEG_PRESET || "veryfast", "-profile:v", "high", "-pix_fmt", "yuv420p", "-b:v", `${Math.round(rendition.bandwidth * 0.88 / 1000)}k`, "-maxrate", rendition.maxrate, "-bufsize", rendition.bufsize, "-g", "180", "-keyint_min", "180", "-sc_threshold", "0", "-force_key_frames", "expr:gte(t,n_forced*6)", "-c:a", "aac", "-b:a", "128k", "-ac", "2", "-f", "hls", "-hls_time", "6", "-hls_playlist_type", "vod", "-hls_flags", "independent_segments", "-hls_segment_filename", segmentPattern, playlistPath], { podcastId: job.id, label: `transcode ${rendition.height}p` });
       const files = await (await import("node:fs/promises")).readdir(dir);
-      for (const file of files) {
-        const type = file.endsWith(".m3u8") ? "application/vnd.apple.mpegurl" : "video/mp2t";
-        await uploadFile(path.join(dir, file), `${prefix}${rendition.height}p/${file}`, type);
-      }
+      console.log(`[job ${job.id}] uploading ${rendition.height}p HLS files`, { fileCount: files.length, prefix: `${prefix}${rendition.height}p/` });
+      await withProgress(job.id, `uploading ${rendition.height}p HLS to R2`, async () => {
+        for (let i = 0; i < files.length; i++) {
+          const file = files[i];
+          const type = file.endsWith(".m3u8") ? "application/vnd.apple.mpegurl" : "video/mp2t";
+          await uploadFile(path.join(dir, file), `${prefix}${rendition.height}p/${file}`, type);
+          if ((i + 1) % 10 === 0 || i + 1 === files.length) console.log(`[job ${job.id}] uploaded ${rendition.height}p files`, { uploaded: i + 1, total: files.length });
+        }
+      });
       outputs.push({ height: rendition.height, bandwidth: rendition.bandwidth, sourceHeight: metadata.height, sourceWidth: metadata.width });
       console.log(`[job ${job.id}] uploaded ${rendition.height}p HLS`);
     }
 
+    console.log(`[job ${job.id}] extracting thumbnail`);
     const thumbPath = path.join(workDir, "thumbnail.jpg");
-    await run("ffmpeg", ["-hide_banner", "-loglevel", "error", "-y", "-ss", "1", "-i", sourcePath, "-frames:v", "1", "-vf", "scale=640:-2", "-q:v", "3", thumbPath]);
+    await run("ffmpeg", ["-hide_banner", "-loglevel", "error", "-y", "-ss", "1", "-i", sourcePath, "-frames:v", "1", "-vf", "scale=640:-2", "-q:v", "3", thumbPath], { podcastId: job.id, label: "extract thumbnail" });
     const thumbnailKey = `${prefix}thumbnail.jpg`;
-    await uploadFile(thumbPath, thumbnailKey, "image/jpeg");
+    console.log(`[job ${job.id}] uploading thumbnail`, { key: thumbnailKey });
+    await withProgress(job.id, "uploading thumbnail to R2", () => uploadFile(thumbPath, thumbnailKey, "image/jpeg"));
+    console.log(`[job ${job.id}] thumbnail uploaded`);
     const masterKey = `${prefix}master.m3u8`;
     const masterPath = path.join(workDir, "master.m3u8");
     await (await import("node:fs/promises")).writeFile(masterPath, masterPlaylist(outputs));
-    await uploadFile(masterPath, masterKey, "application/vnd.apple.mpegurl");
+    console.log(`[job ${job.id}] uploading master playlist`, { key: masterKey, renditionCount: outputs.length });
+    await withProgress(job.id, "uploading master playlist to R2", () => uploadFile(masterPath, masterKey, "application/vnd.apple.mpegurl"));
+    console.log(`[job ${job.id}] master playlist uploaded`);
 
-    const { error } = await supabase.from("podcasts").update({
+    console.log(`[job ${job.id}] updating podcast row in Supabase`);
+    const { error } = await withProgress(job.id, "saving processing result to Supabase", () => supabase.from("podcasts").update({
       status: "ready", duration_seconds: metadata.duration, r2_playback_key: masterKey,
       r2_thumbnail_key: thumbnailKey, processing_error: null,
       thumbnail_url: job.thumbnail_url || `${publicBase}/${thumbnailKey.split("/").map(encodeURIComponent).join("/")}`,
       processing_worker_id: null, processing_claimed_at: null,
-    }).eq("id", job.id).eq("processing_worker_id", workerId).in("status", ["processing", "ready"]);
+    }).eq("id", job.id).eq("processing_worker_id", workerId).in("status", ["processing", "ready"]));
     if (error) throw new Error(`Supabase completion update failed: ${error.message}`);
+    console.log(`[job ${job.id}] Supabase row updated successfully`);
     console.log(`[job ${job.id}] ready (${Math.round(metadata.duration)}s, ${outputs.map((o) => o.height).join("p/")}p)`);
     await notifyReady(job);
   } catch (error) {
@@ -214,6 +267,7 @@ async function processJob(job) {
 
 let stopping = false;
 let active = false;
+let lastIdleLogAt = 0;
 async function poll() {
   if (stopping || active) return;
   active = true;
@@ -221,7 +275,39 @@ async function poll() {
     const { data, error } = await supabase.rpc("claim_r2_processing_job", { worker_id: workerId });
     if (error) throw error;
     const job = data?.[0];
-    if (job) await processJob(job);
+    if (job) {
+      lastIdleLogAt = Date.now();
+      console.log("[queue] claimed job", {
+        workerId,
+        podcastId: job.id,
+        status: job.status,
+        hasOriginalKey: Boolean(job.r2_original_key),
+        hasMediaPrefix: Boolean(job.r2_media_prefix),
+        hasPlaybackKey: Boolean(job.r2_playback_key),
+        attempts: job.processing_attempts,
+      });
+      console.log(`[job ${job.id}] processing started`);
+      await processJob(job);
+      console.log(`[job ${job.id}] processing function returned`);
+    } else {
+      const now = Date.now();
+      if (!lastIdleLogAt || now - lastIdleLogAt >= idleLogIntervalMs) {
+        console.log("[queue] idle; no eligible job", { workerId, pollIntervalMs: pollMs });
+        lastIdleLogAt = now;
+      }
+      const debugPodcastId = process.env.DEBUG_PODCAST_ID;
+      if (debugPodcastId) {
+        const { data: row, error: rowError } = await supabase.from("podcasts")
+          .select("id,status,r2_original_key,r2_media_prefix,r2_playback_key,processing_attempts,processing_worker_id,processing_claimed_at,processing_error")
+          .eq("id", debugPodcastId)
+          .maybeSingle();
+        if (rowError) {
+          console.error("[debug] podcast row lookup failed", { message: rowError.message, code: rowError.code });
+        } else {
+          console.log("[debug] podcast queue state", row || { id: debugPodcastId, exists: false });
+        }
+      }
+    }
   } catch (error) {
     console.error("[queue] poll failed", error);
   } finally {

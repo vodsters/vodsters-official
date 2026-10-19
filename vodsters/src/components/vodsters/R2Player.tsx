@@ -109,19 +109,24 @@ export function R2Player({
     const start = async () => {
       try {
         await video.play();
-      } catch {
+      } catch (error) {
+        console.info("[player] autoplay attempt was rejected", error);
         if (cancelled || saved?.muted) return;
         forcedMuteRef.current = true;
         video.muted = true;
         setNeedsUnmute(true);
         try {
           await video.play();
-        } catch {
-          /* user can press play */
+        } catch (mutedError) {
+          console.info("[player] muted autoplay attempt was rejected; user interaction is needed", mutedError);
         }
       }
     };
 
+    console.info("[player] initializing HLS source", {
+      manifest,
+      nativeHls: Boolean(video.canPlayType("application/vnd.apple.mpegurl")),
+    });
     const native = video.canPlayType("application/vnd.apple.mpegurl");
     import("hls.js")
       .then(({ default: HlsCtor }) => {
@@ -136,14 +141,33 @@ export function R2Player({
               .sort((a, b) => b.height - a.height);
             const seen = new Set<number>();
             setLevels(lv.filter((l) => (seen.has(l.height) ? false : (seen.add(l.height), true))));
+            console.info("[player] HLS manifest parsed", {
+              manifest,
+              levels: hls.levels.map((item) => ({ height: item.height, bitrate: item.bitrate })),
+            });
             void start();
           });
           hls.on(HlsCtor.Events.ERROR, (_e, d) => {
+            console.error("[player] HLS error", {
+              type: d.type,
+              details: d.details,
+              fatal: d.fatal,
+              responseCode: d.response?.code,
+              reason: d.reason,
+            });
             if (d.fatal && !cancelled) {
-              console.error("[player] R2 HLS playback failed:", d.details);
               hls.destroy();
               setFallback(true);
             }
+          });
+          hls.on(HlsCtor.Events.MANIFEST_LOADING, (_e, d) => {
+            console.info("[player] requesting HLS manifest", { url: d.url });
+          });
+          hls.on(HlsCtor.Events.MANIFEST_LOADED, (_e, d) => {
+            console.info("[player] HLS manifest response received", {
+              url: d.url,
+              levelCount: d.levels?.length ?? 0,
+            });
           });
           hls.on(HlsCtor.Events.LEVEL_SWITCHED, (_e, d) => {
             setAutoHeight(hls.levels[d.level]?.height ?? null);
@@ -155,9 +179,11 @@ export function R2Player({
           void start();
         }
       })
-      .catch(() => {
+      .catch((error) => {
         if (cancelled) return;
+        console.error("[player] failed to load hls.js", error);
         if (native) video.src = manifest;
+        else setFallback(true);
         void start();
       });
 
@@ -345,6 +371,16 @@ export function R2Player({
         onWaiting={() => setWaiting(true)}
         onPlaying={() => setWaiting(false)}
         onCanPlay={() => setWaiting(false)}
+        onError={(event) => {
+          const error = event.currentTarget.error;
+          console.error("[player] video element error", {
+            code: error?.code,
+            message: error?.message,
+            currentSrc: event.currentTarget.currentSrc,
+            networkState: event.currentTarget.networkState,
+            readyState: event.currentTarget.readyState,
+          });
+        }}
         onTimeUpdate={(e) => !dragging && setTime(e.currentTarget.currentTime)}
         onDurationChange={(e) => setDuration(e.currentTarget.duration || 0)}
         onLoadedMetadata={(e) => setDuration(e.currentTarget.duration || 0)}
