@@ -10,7 +10,7 @@ import {
 import { spawn } from "node:child_process";
 import { createReadStream, createWriteStream } from "node:fs";
 import { mkdir, mkdtemp, rm } from "node:fs/promises";
-import { tmpdir } from "node:os";
+import { availableParallelism, tmpdir } from "node:os";
 import path from "node:path";
 import { pipeline } from "node:stream/promises";
 import { randomUUID } from "node:crypto";
@@ -21,6 +21,9 @@ for (const name of required) if (!process.env[name]) throw new Error(`Missing re
 const port = Number(process.env.PORT || 3001);
 const pollMs = Math.max(1000, Number(process.env.POLL_INTERVAL_MS || 10000));
 const idleLogIntervalMs = Math.max(pollMs, Number(process.env.IDLE_LOG_INTERVAL_MS || 60000));
+const rawRenditionConcurrency = Number(process.env.FFMPEG_RENDITION_CONCURRENCY || 2);
+const renditionConcurrency = Math.min(4, Math.max(1, Number.isFinite(rawRenditionConcurrency) ? Math.floor(rawRenditionConcurrency) : 2));
+const ffmpegThreadsPerRendition = Math.max(1, Math.floor(availableParallelism() / renditionConcurrency));
 const workerId = process.env.WORKER_ID || `worker-${randomUUID()}`;
 const originalsBucket = process.env.R2_BUCKET_ORIGINALS || "vodsters-originals";
 const mediaBucket = process.env.R2_BUCKET_MEDIA || "vodsters-media";
@@ -46,6 +49,26 @@ const variants = [
 
 const minDurationSeconds = 300;
 const exemptEmail = "santyofff@gmail.com";
+
+async function mapWithConcurrency(items, concurrency, task) {
+  const results = new Array(items.length);
+  let nextIndex = 0;
+  let firstError;
+  const workers = Array.from({ length: Math.min(items.length, concurrency) }, async () => {
+    while (!firstError) {
+      const index = nextIndex++;
+      if (index >= items.length) return;
+      try {
+        results[index] = await task(items[index], index);
+      } catch (error) {
+        firstError ??= error;
+      }
+    }
+  });
+  await Promise.all(workers);
+  if (firstError) throw firstError;
+  return results;
+}
 
 function run(binary, args, { podcastId, label } = {}) {
   return new Promise((resolve, reject) => {
@@ -209,13 +232,18 @@ async function processJob(job) {
 
     const selected = variants.filter((item) => item.height <= metadata.height);
     if (selected.length === 0) throw new Error("Source video is below the minimum supported 300p resolution");
-    const outputs = [];
-    for (const rendition of selected) {
+    const activeRenditionConcurrency = Math.min(renditionConcurrency, selected.length);
+    console.log(`[job ${job.id}] transcode plan`, {
+      renditions: selected.map((item) => item.height),
+      parallelRenditions: activeRenditionConcurrency,
+      ffmpegThreadsPerRendition,
+    });
+    const outputs = await mapWithConcurrency(selected, activeRenditionConcurrency, async (rendition) => {
       const dir = path.join(workDir, `${rendition.height}p`);
       await (await import("node:fs/promises")).mkdir(dir);
       const playlistPath = path.join(dir, "index.m3u8");
       const segmentPattern = path.join(dir, "segment_%05d.ts");
-      await run("ffmpeg", ["-hide_banner", "-loglevel", "error", "-y", "-i", sourcePath, "-map", "0:v:0", "-map", "0:a:0?", "-vf", `scale=-2:min(${rendition.height}\\,ih)`, "-c:v", "libx264", "-preset", process.env.FFMPEG_PRESET || "veryfast", "-profile:v", "high", "-pix_fmt", "yuv420p", "-b:v", `${Math.round(rendition.bandwidth * 0.88 / 1000)}k`, "-maxrate", rendition.maxrate, "-bufsize", rendition.bufsize, "-g", "180", "-keyint_min", "180", "-sc_threshold", "0", "-force_key_frames", "expr:gte(t,n_forced*6)", "-c:a", "aac", "-b:a", "128k", "-ac", "2", "-f", "hls", "-hls_time", "6", "-hls_playlist_type", "vod", "-hls_flags", "independent_segments", "-hls_segment_filename", segmentPattern, playlistPath], { podcastId: job.id, label: `transcode ${rendition.height}p` });
+      await run("ffmpeg", ["-hide_banner", "-loglevel", "error", "-y", "-i", sourcePath, "-map", "0:v:0", "-map", "0:a:0?", "-vf", `scale=-2:min(${rendition.height}\\,ih)`, "-c:v", "libx264", "-threads", String(ffmpegThreadsPerRendition), "-preset", process.env.FFMPEG_PRESET || "veryfast", "-profile:v", "high", "-pix_fmt", "yuv420p", "-b:v", `${Math.round(rendition.bandwidth * 0.88 / 1000)}k`, "-maxrate", rendition.maxrate, "-bufsize", rendition.bufsize, "-g", "180", "-keyint_min", "180", "-sc_threshold", "0", "-force_key_frames", "expr:gte(t,n_forced*6)", "-c:a", "aac", "-b:a", "128k", "-ac", "2", "-f", "hls", "-hls_time", "6", "-hls_playlist_type", "vod", "-hls_flags", "independent_segments", "-hls_segment_filename", segmentPattern, playlistPath], { podcastId: job.id, label: `transcode ${rendition.height}p` });
       const files = await (await import("node:fs/promises")).readdir(dir);
       console.log(`[job ${job.id}] uploading ${rendition.height}p HLS files`, { fileCount: files.length, prefix: `${prefix}${rendition.height}p/` });
       await withProgress(job.id, `uploading ${rendition.height}p HLS to R2`, async () => {
@@ -226,9 +254,9 @@ async function processJob(job) {
           if ((i + 1) % 10 === 0 || i + 1 === files.length) console.log(`[job ${job.id}] uploaded ${rendition.height}p files`, { uploaded: i + 1, total: files.length });
         }
       });
-      outputs.push({ height: rendition.height, bandwidth: rendition.bandwidth, sourceHeight: metadata.height, sourceWidth: metadata.width });
       console.log(`[job ${job.id}] uploaded ${rendition.height}p HLS`);
-    }
+      return { height: rendition.height, bandwidth: rendition.bandwidth, sourceHeight: metadata.height, sourceWidth: metadata.width };
+    });
 
     console.log(`[job ${job.id}] extracting thumbnail`);
     const thumbPath = path.join(workDir, "thumbnail.jpg");

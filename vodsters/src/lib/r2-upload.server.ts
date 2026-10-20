@@ -108,7 +108,20 @@ async function readSession(token: string, userId: string): Promise<UploadSession
 
 function readXmlTag(xml: string, tag: string): string | null {
   const match = new RegExp(`<${tag}>([\\s\\S]*?)</${tag}>`).exec(xml);
-  return match?.[1]?.replaceAll("&amp;", "&").replaceAll("&lt;", "<").replaceAll("&gt;", ">") ?? null;
+  return match?.[1]
+    ?.replaceAll("&quot;", '"')
+    .replaceAll("&apos;", "'")
+    .replaceAll("&amp;", "&")
+    .replaceAll("&lt;", "<")
+    .replaceAll("&gt;", ">") ?? null;
+}
+
+/** ETags may be represented with or without surrounding quotes by HTTP/XML layers. */
+function normalizeEtag(etag: string): string {
+  const trimmed = etag.trim();
+  return trimmed.startsWith('"') && trimmed.endsWith('"')
+    ? trimmed.slice(1, -1)
+    : trimmed;
 }
 
 function xmlEscape(value: string): string {
@@ -222,13 +235,30 @@ export async function completeR2MultipartUpload(params: {
   }
 
   const actual = await listR2MultipartParts({ token: params.token, userId: params.userId });
-  if (actual.parts.length !== parts.length || parts.some((part, i) =>
-    actual.parts[i]?.partNumber !== part.partNumber || actual.parts[i]?.etag !== part.etag
+  const mismatch = parts.map((part, i) => {
+    const listed = actual.parts[i];
+    return {
+      partNumber: part.partNumber,
+      listedPartNumber: listed?.partNumber ?? null,
+      listedSizeBytes: listed?.size ?? null,
+      partNumberMatches: listed?.partNumber === part.partNumber,
+      etagMatches: !!listed && listed.etag === part.etag,
+      normalizedEtagMatches: !!listed && normalizeEtag(listed.etag) === normalizeEtag(part.etag),
+    };
+  });
+  if (actual.parts.length !== parts.length || mismatch.some((part) =>
+    !part.partNumberMatches || !part.normalizedEtagMatches
   )) {
+    console.error("[r2-upload] multipart part verification mismatch", {
+      requestedPartCount: parts.length,
+      listedPartCount: actual.parts.length,
+      parts: mismatch,
+    });
     throw new Error("R2 upload parts did not verify. Retry the missing parts.");
   }
 
-  const body = `<CompleteMultipartUpload>${parts.map((part) =>
+  // Use R2's listed ETags as canonical values in the completion request.
+  const body = `<CompleteMultipartUpload>${actual.parts.map((part) =>
     `<Part><PartNumber>${part.partNumber}</PartNumber><ETag>${xmlEscape(part.etag)}</ETag></Part>`,
   ).join("")}</CompleteMultipartUpload>`;
   const query = new URLSearchParams({ uploadId: session.uploadId });

@@ -45,6 +45,7 @@ import { UploadConfirmationGate } from "@/components/vodsters/UploadConfirmation
 import { KYC_ENABLED } from "@/lib/kyc-config";
 
 
+
 /** Turns an R2 upload failure into wording an uploader can act on. */
 function describeUploadError(error: unknown): TranslationKey {
   const raw = error instanceof Error ? error.message : String(error);
@@ -242,6 +243,8 @@ export function UploadDialog({
   };
 
   const startUpload = async (file: File, options?: { keepTitle?: boolean }) => {
+    let uploadStage = "starting";
+    let isResuming = false;
     fileRef.current = file;
     if (!options?.keepTitle) setTitle(file.name.replace(/\.[^.]+$/, ""));
     setStep("details");
@@ -256,11 +259,14 @@ export function UploadDialog({
     setEtaSeconds(null);
     speedRef.current.reset();
     setSending(true);
+    console.info("[r2-upload] selected file", { fileSizeBytes: file.size, contentType: file.type });
 
     try {
       const stored = loadR2UploadSession(file);
+      isResuming = Boolean(stored);
       let session: StoredR2UploadSession;
       if (stored) {
+        uploadStage = "resume saved multipart session";
         session = stored;
         setResumed(true);
       } else {
@@ -270,8 +276,14 @@ export function UploadDialog({
           toast.info(t("upload.freshStart"));
           void abortR2Session({ data: { token: orphan.sessionToken } }).catch(() => {});
         }
+        uploadStage = "create multipart session";
         const created = await createR2Session({
           data: { fileName: file.name, contentType: file.type, fileSize: file.size },
+        });
+        console.info("[r2-upload] multipart session created", {
+          objectKey: created.objectKey,
+          partSizeBytes: created.partSizeBytes,
+          partCount: created.partCount,
         });
         session = { ...created, fingerprint: "", fileName: file.name, createdAt: Date.now() };
         saveR2UploadSession(created, file);
@@ -288,10 +300,18 @@ export function UploadDialog({
 
       const controller = new AbortController();
       uploadRef.current = controller;
+      uploadStage = "multipart transfer";
       const result = await uploadR2MultipartFile(file, session, {
-        listParts: async (token) => listR2Parts({ data: { token } }),
-        signParts: async (token, partNumbers) => signR2Parts({ data: { token, partNumbers } }),
+        listParts: async (token) => {
+          uploadStage = "list multipart parts";
+          return listR2Parts({ data: { token } });
+        },
+        signParts: async (token, partNumbers) => {
+          uploadStage = "sign multipart parts";
+          return signR2Parts({ data: { token, partNumbers } });
+        },
         complete: async (token, parts) => {
+          uploadStage = "complete multipart upload";
           return completeR2({ data: { token, parts } });
         },
       }, (sent, total) => {
@@ -303,6 +323,10 @@ export function UploadDialog({
       }, controller.signal);
 
       uploadRef.current = null;
+      console.info("[r2-upload] multipart upload completed", {
+        objectKey: result.objectKey,
+        sizeBytes: result.size,
+      });
       pendingR2SessionRef.current = null;
       completedObjectRef.current = result.objectKey;
       setRetrying(false);
@@ -312,22 +336,36 @@ export function UploadDialog({
       setEtaSeconds(null);
       setR2ObjectKey(result.objectKey);
       clearR2UploadSession();
-    } catch (error) {
-      if (cancelledRef.current) {
-        setSending(false);
-        return;
-      }
-      setRetrying(false);
-      setSending(false);
-      setEtaSeconds(null);
-      uploadRef.current = null;
+} catch (error) {
+  console.error("[r2-upload] FAILED", {
+    stage: uploadStage,
+    fileName: file.name,
+    fileSizeBytes: file.size,
+    contentType: file.type,
+    isResuming,
+    timestamp: new Date().toISOString(),
+    error,
+  });
 
+  if (error instanceof Error) {
+    console.error("[r2-upload] Error stack:", error.stack);
+    console.error("[r2-upload] Error cause:", error.cause);
+  }
 
-      const message = t(describeUploadError(error));
-      setUploadError(message);
-      toast.error(message);
-    }
-  };
+  if (cancelledRef.current) {
+    setSending(false);
+    return;
+  }
+
+  setRetrying(false);
+  setSending(false);
+  setEtaSeconds(null);
+  uploadRef.current = null;
+
+  const message = t(describeUploadError(error));
+  setUploadError(message);
+  toast.error(message);
+}}
 
   /** Continues the saved session for the same file — never creates a new one. */
   const handleResume = () => {
