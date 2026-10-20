@@ -41,10 +41,10 @@ app.get("/health", (_req, res) => res.json({ ok: true, workerId }));
 const server = app.listen(port, "0.0.0.0", () => console.log(`[processor] ${workerId} listening on ${port}`));
 
 const variants = [
-  { height: 1080, bandwidth: 5000000, maxrate: "5350k", bufsize: "7500k" },
-  { height: 720, bandwidth: 2800000, maxrate: "2996k", bufsize: "4200k" },
-  { height: 480, bandwidth: 1400000, maxrate: "1498k", bufsize: "2100k" },
-  { height: 360, bandwidth: 900000, maxrate: "990k", bufsize: "1350k" },
+  { height: 1080, bandwidth: 3800000, crf: 23, maxrate: "3500k", bufsize: "7000k" },
+  { height: 720, bandwidth: 2400000, crf: 23, maxrate: "2200k", bufsize: "4400k" },
+  //{ height: 480, bandwidth: 1200000, crf: 23, maxrate: "1100k", bufsize: "2200k" },
+  { height: 360, bandwidth: 750000, crf: 23, maxrate: "700k", bufsize: "1400k" },
 ];
 
 const minDurationSeconds = 300;
@@ -243,7 +243,7 @@ async function processJob(job) {
       await (await import("node:fs/promises")).mkdir(dir);
       const playlistPath = path.join(dir, "index.m3u8");
       const segmentPattern = path.join(dir, "segment_%05d.ts");
-      await run("ffmpeg", ["-hide_banner", "-loglevel", "error", "-y", "-i", sourcePath, "-map", "0:v:0", "-map", "0:a:0?", "-vf", `scale=-2:min(${rendition.height}\\,ih)`, "-c:v", "libx264", "-threads", String(ffmpegThreadsPerRendition), "-preset", process.env.FFMPEG_PRESET || "veryfast", "-profile:v", "high", "-pix_fmt", "yuv420p", "-b:v", `${Math.round(rendition.bandwidth * 0.88 / 1000)}k`, "-maxrate", rendition.maxrate, "-bufsize", rendition.bufsize, "-g", "180", "-keyint_min", "180", "-sc_threshold", "0", "-force_key_frames", "expr:gte(t,n_forced*6)", "-c:a", "aac", "-b:a", "128k", "-ac", "2", "-f", "hls", "-hls_time", "6", "-hls_playlist_type", "vod", "-hls_flags", "independent_segments", "-hls_segment_filename", segmentPattern, playlistPath], { podcastId: job.id, label: `transcode ${rendition.height}p` });
+      await run("ffmpeg", ["-hide_banner", "-loglevel", "error", "-y", "-i", sourcePath, "-map", "0:v:0", "-map", "0:a:0?", "-vf", `scale=-2:min(${rendition.height}\\,ih)`, "-c:v", "libx264", "-threads", String(ffmpegThreadsPerRendition), "-preset", process.env.FFMPEG_PRESET || "medium", "-profile:v", "high", "-pix_fmt", "yuv420p", "-crf", String(rendition.crf), "-maxrate", rendition.maxrate, "-bufsize", rendition.bufsize, "-g", "180", "-keyint_min", "180", "-sc_threshold", "0", "-force_key_frames", "expr:gte(t,n_forced*6)", "-c:a", "aac", "-b:a", "128k", "-ac", "2", "-f", "hls", "-hls_time", "6", "-hls_playlist_type", "vod", "-hls_flags", "independent_segments", "-hls_segment_filename", segmentPattern, playlistPath], { podcastId: job.id, label: `transcode ${rendition.height}p` });
       const files = await (await import("node:fs/promises")).readdir(dir);
       console.log(`[job ${job.id}] uploading ${rendition.height}p HLS files`, { fileCount: files.length, prefix: `${prefix}${rendition.height}p/` });
       await withProgress(job.id, `uploading ${rendition.height}p HLS to R2`, async () => {
