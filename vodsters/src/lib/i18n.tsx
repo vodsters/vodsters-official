@@ -244,7 +244,7 @@ const en = {
   "upload.waitProcessing": "Wait until processing finishes to post",
   "upload.updated": "Video updated",
   "upload.updateFailed": "Could not update the video",
-  "upload.thumbFailed": "Thumbnail upload failed, using the video's own thumbnail.",
+  "upload.thumbFailed": "Thumbnail upload failed. Your video was not posted; please retry or remove the selected image.",
   "upload.thumbFailedKeep": "Thumbnail upload failed, keeping the current thumbnail.",
   "upload.minDuration": "Videos must be at least 5 minutes long. Vodsters is for long-form videos.",
   "upload.errLinkExpired": "The upload link expired. Please try the upload again.",
@@ -608,7 +608,7 @@ const es: Record<TranslationKey, string> = {
   "upload.waitProcessing": "Espera a que termine el procesamiento para publicar",
   "upload.updated": "Video actualizado",
   "upload.updateFailed": "No se pudo actualizar el video",
-  "upload.thumbFailed": "No se pudo subir la miniatura; se usará la del propio video.",
+  "upload.thumbFailed": "No se pudo subir la miniatura. El video no se publicó; vuelve a intentarlo o quita la imagen seleccionada.",
   "upload.thumbFailedKeep": "No se pudo subir la miniatura; se mantiene la actual.",
   "upload.minDuration":
     "Los videos deben durar al menos 5 minutos. Vodsters es para videos de formato largo.",
