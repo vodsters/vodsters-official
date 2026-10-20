@@ -23,6 +23,7 @@ export type EditablePodcast = {
   title: string;
   description: string | null;
   category: string;
+  thumbnailUrl: string | null;
 };
 
 export function EditPodcastDialog({
@@ -41,6 +42,7 @@ export function EditPodcastDialog({
   const [title, setTitle] = useState("");
   const [description, setDescription] = useState("");
   const [category, setCategory] = useState<string>(PODCAST_CATEGORIES[0]!);
+  const [existingThumbnailUrl, setExistingThumbnailUrl] = useState<string | null>(null);
   const [thumbFile, setThumbFile] = useState<File | null>(null);
   const [saving, setSaving] = useState(false);
   const thumbInput = useRef<HTMLInputElement>(null);
@@ -50,6 +52,7 @@ export function EditPodcastDialog({
     setTitle(podcast.title);
     setDescription(podcast.description ?? "");
     setCategory(podcast.category);
+    setExistingThumbnailUrl(podcast.thumbnailUrl);
     setThumbFile(null);
   }, [podcast]);
 
@@ -170,16 +173,18 @@ export function EditPodcastDialog({
                 onClick={() => thumbInput.current?.click()}
                 className="relative flex h-40 w-full flex-col items-center justify-center gap-2 overflow-hidden rounded-lg border border-dashed border-border text-muted-foreground transition-colors hover:bg-accent/40"
               >
-                {thumbPreview ? (
+                {thumbPreview || existingThumbnailUrl ? (
                   <>
                     <img
-                      src={thumbPreview}
+                      src={thumbPreview ?? existingThumbnailUrl!}
                       alt={t("upload.thumbPreview")}
                       className="absolute inset-0 h-full w-full object-cover"
                     />
-                    <span className="absolute inset-x-0 bottom-0 truncate bg-background/80 px-2 py-1 text-xs text-foreground">
-                      {thumbFile?.name}
-                    </span>
+                    {thumbFile && (
+                      <span className="absolute inset-x-0 bottom-0 truncate bg-background/80 px-2 py-1 text-xs text-foreground">
+                        {thumbFile.name}
+                      </span>
+                    )}
                   </>
                 ) : (
                   <>

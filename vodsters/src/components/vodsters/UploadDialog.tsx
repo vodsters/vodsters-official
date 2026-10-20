@@ -380,7 +380,8 @@ export function UploadDialog({
     try {
       let thumbnailPath: string | null = null;
       let ogImagePath: string | null = null;
-      if (thumbFile && user) {
+      if (thumbFile) {
+        if (!user) throw new Error(t("upload.thumbFailed"));
         const ext = thumbFile.name.split(".").pop() ?? "jpg";
         const uploadId = r2ObjectKey.split("/").at(-2) ?? crypto.randomUUID();
         const path = `${user.id}/${uploadId}.${ext}`;
@@ -388,18 +389,25 @@ export function UploadDialog({
           .from("thumbnails")
           .upload(path, thumbFile, { upsert: true, contentType: thumbFile.type });
         if (error) {
-          toast.error(t("upload.thumbFailed"));
-        } else {
-          thumbnailPath = path;
-          // 1200x630 copy used only for social link previews.
-          const ogBlob = await buildOgImage(thumbFile);
-          if (ogBlob) {
-            const target = ogPathFor(path);
-            const { error: ogError } = await supabase.storage
-              .from("thumbnails")
-              .upload(target, ogBlob, { upsert: true, contentType: "image/jpeg" });
-            if (!ogError) ogImagePath = target;
-          }
+          // Don't create a video row that appears to ignore the user's chosen
+          // cover and waits for the processor to generate a replacement.
+          console.error("[thumbnail-upload] Supabase Storage rejected the selected image", {
+            errorName: error.name,
+            errorMessage: error.message,
+            fileSizeBytes: thumbFile.size,
+            contentType: thumbFile.type || "unknown",
+          });
+          throw new Error(`${t("upload.thumbFailed")} ${error.message}`);
+        }
+        thumbnailPath = path;
+        // 1200x630 copy used only for social link previews.
+        const ogBlob = await buildOgImage(thumbFile);
+        if (ogBlob) {
+          const target = ogPathFor(path);
+          const { error: ogError } = await supabase.storage
+            .from("thumbnails")
+            .upload(target, ogBlob, { upsert: true, contentType: "image/jpeg" });
+          if (!ogError) ogImagePath = target;
         }
       }
 
