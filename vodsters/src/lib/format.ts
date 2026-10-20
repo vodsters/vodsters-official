@@ -3,7 +3,7 @@ import { translate, type Lang } from "@/lib/i18n";
 const locale = (lang: Lang) => (lang === "es" ? "es-ES" : "en-US");
 
 export function formatDuration(seconds: number | null | undefined): string {
-  if (!seconds || seconds < 0) return "0:00";
+  if (!seconds || seconds < 0) return "";
   const total = Math.round(seconds);
   const h = Math.floor(total / 3600);
   const m = Math.floor((total % 3600) / 60);

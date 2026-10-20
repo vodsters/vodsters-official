@@ -13,7 +13,6 @@ import { searchChannels, searchPodcasts } from "@/lib/search.functions";
 import { formatDuration, formatSubscribers, formatViews, relativeDate } from "@/lib/format";
 import { useAuth } from "@/hooks/useAuth";
 import { useI18n } from "@/lib/i18n";
-const thumbFallback = "/images/featured-podcaster.jpg";
 
 const searchSchema = z.object({
   q: z.string().optional(),
@@ -182,15 +181,21 @@ function SearchPage() {
                     params={{ id: podcast.id }}
                     className="group relative block w-full shrink-0 overflow-hidden sm:w-[210px] lg:w-[280px]"
                   >
-                    <img
-                      src={podcast.thumbnail_url ?? thumbFallback}
-                      alt={podcast.title}
-                      loading="lazy"
-                      className="aspect-video w-full object-cover transition-transform group-hover:scale-[1.02]"
-                    />
-                    <span className="absolute bottom-1.5 right-1.5 rounded bg-black/80 px-1 py-0.5 text-[10px] font-medium text-white">
-                      {formatDuration(podcast.duration_seconds)}
-                    </span>
+                    {podcast.thumbnail_url ? (
+                      <img
+                        src={podcast.thumbnail_url}
+                        alt={podcast.title}
+                        loading="lazy"
+                        className="aspect-video w-full object-cover transition-transform group-hover:scale-[1.02]"
+                      />
+                    ) : (
+                      <div className="aspect-video w-full bg-secondary" />
+                    )}
+                    {formatDuration(podcast.duration_seconds) && (
+                      <span className="absolute bottom-1.5 right-1.5 rounded bg-black/80 px-1 py-0.5 text-[10px] font-medium text-white">
+                        {formatDuration(podcast.duration_seconds)}
+                      </span>
+                    )}
                   </Link>
 
                   <div className="min-w-0 flex-1">

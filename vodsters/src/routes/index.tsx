@@ -16,7 +16,6 @@ import { useI18n } from "@/lib/i18n";
 import { categoryLabel } from "@/lib/categories";
 import { useAuth } from "@/hooks/useAuth";
 import type { Episode } from "@/data/podcasts";
-const thumbFallback = "/images/featured-podcaster.jpg";
 
 const HOME_SHARE_IMAGE = "https://vodsters.com/images/home-share.jpg";
 
@@ -133,7 +132,7 @@ function Home() {
     views: formatViews(row.views ?? 0, lang),
     posted: relativeDate(row.created_at, lang),
     duration: formatDuration(row.duration_seconds),
-    thumbnail: row.thumbnail_url ?? thumbFallback,
+    thumbnail: row.thumbnail_url,
   }));
 
   const promptSignIn = (next: "watch" | "upload") => {

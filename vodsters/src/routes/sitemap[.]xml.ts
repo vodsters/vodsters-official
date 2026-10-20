@@ -50,7 +50,6 @@ export const Route = createFileRoute("/sitemap.xml")({
             .select(
               "id, user_id, title, description, r2_playback_key, r2_thumbnail_key, thumbnail_url, duration_seconds, views, created_at",
             )
-            .eq("status", "ready")
             .eq("visibility", "Public")
             .order("created_at", { ascending: false })
             .range(from, from + PAGE - 1);

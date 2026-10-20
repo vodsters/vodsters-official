@@ -19,6 +19,7 @@ import { PODCAST_CATEGORIES, categoryLabel } from "@/lib/categories";
 import { useI18n, type TranslationKey } from "@/lib/i18n";
 import {
   MIN_DURATION_SECONDS,
+  generateVideoThumbnail,
   isOwnerEmail,
   readVideoDuration,
 } from "@/lib/upload-rules";
@@ -83,6 +84,7 @@ export function UploadDialog({
   const [uploadError, setUploadError] = useState<string | null>(null);
   const [r2ObjectKey, setR2ObjectKey] = useState<string | null>(null);
   const [posting, setPosting] = useState(false);
+  const [durationSeconds, setDurationSeconds] = useState<number | null>(null);
   const [checking, setChecking] = useState(false);
   const [retrying, setRetrying] = useState(false);
   // Byte counters and the smoothed "time left" estimate shown while sending.
@@ -184,6 +186,7 @@ export function UploadDialog({
     abortAndCleanup();
     setStep("select");
     setTitle("");
+    setDurationSeconds(null);
     setDescription("");
     setCategory(PODCAST_CATEGORIES[0]!);
     setProgress(0);
@@ -223,22 +226,18 @@ export function UploadDialog({
       return;
     }
 
-    if (isOwnerEmail(user?.email)) {
-      void startUpload(file);
-      return;
-    }
-
     setChecking(true);
     const duration = await readVideoDuration(file);
     setChecking(false);
 
-    if (duration === null || duration < MIN_DURATION_SECONDS) {
+    if (!isOwnerEmail(user?.email) && (duration === null || duration < MIN_DURATION_SECONDS)) {
       setUploadError(t("upload.minDuration"));
       toast.error(t("upload.minDuration"));
       if (fileInput.current) fileInput.current.value = "";
       return;
     }
 
+    setDurationSeconds(duration);
     void startUpload(file);
   };
 
@@ -380,34 +379,42 @@ export function UploadDialog({
     try {
       let thumbnailPath: string | null = null;
       let ogImagePath: string | null = null;
-      if (thumbFile) {
+      let coverFile = thumbFile;
+      if (!coverFile && fileRef.current) {
+        const frame = await generateVideoThumbnail(fileRef.current);
+        if (frame) coverFile = new File([frame], "video-frame.jpg", { type: "image/jpeg" });
+        else console.warn("[thumbnail] Could not capture a frame from the uploaded video");
+      }
+      if (coverFile) {
         if (!user) throw new Error(t("upload.thumbFailed"));
-        const ext = thumbFile.name.split(".").pop() ?? "jpg";
+        const ext = coverFile.name.split(".").pop() ?? "jpg";
         const uploadId = r2ObjectKey.split("/").at(-2) ?? crypto.randomUUID();
         const path = `${user.id}/${uploadId}.${ext}`;
         const { error } = await supabase.storage
           .from("thumbnails")
-          .upload(path, thumbFile, { upsert: true, contentType: thumbFile.type });
+          .upload(path, coverFile, { upsert: true, contentType: coverFile.type });
         if (error) {
-          // Don't create a video row that appears to ignore the user's chosen
-          // cover and waits for the processor to generate a replacement.
+          // A selected cover is required; an automatic frame can fall back to
+          // the processor's thumbnail generation if browser storage rejects it.
           console.error("[thumbnail-upload] Supabase Storage rejected the selected image", {
             errorName: error.name,
             errorMessage: error.message,
-            fileSizeBytes: thumbFile.size,
-            contentType: thumbFile.type || "unknown",
+            fileSizeBytes: coverFile.size,
+            contentType: coverFile.type || "unknown",
           });
-          throw new Error(`${t("upload.thumbFailed")} ${error.message}`);
-        }
-        thumbnailPath = path;
-        // 1200x630 copy used only for social link previews.
-        const ogBlob = await buildOgImage(thumbFile);
-        if (ogBlob) {
-          const target = ogPathFor(path);
-          const { error: ogError } = await supabase.storage
-            .from("thumbnails")
-            .upload(target, ogBlob, { upsert: true, contentType: "image/jpeg" });
-          if (!ogError) ogImagePath = target;
+          if (thumbFile) throw new Error(`${t("upload.thumbFailed")} ${error.message}`);
+          console.warn("[thumbnail] Automatic frame upload failed; processor will generate a cover", error.message);
+        } else {
+          thumbnailPath = path;
+          // 1200x630 copy used only for social link previews.
+          const ogBlob = await buildOgImage(coverFile);
+          if (ogBlob) {
+            const target = ogPathFor(path);
+            const { error: ogError } = await supabase.storage
+              .from("thumbnails")
+              .upload(target, ogBlob, { upsert: true, contentType: "image/jpeg" });
+            if (!ogError) ogImagePath = target;
+          }
         }
       }
 
@@ -415,6 +422,7 @@ export function UploadDialog({
         data: {
           r2OriginalKey: r2ObjectKey,
           sourceSizeBytes: fileRef.current?.size ?? 0,
+          durationSeconds,
           title: title.trim(),
           description: description.trim() || null,
           category,

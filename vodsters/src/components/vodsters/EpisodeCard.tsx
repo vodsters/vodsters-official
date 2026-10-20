@@ -10,17 +10,23 @@ export function EpisodeCard({ episode }: { episode: Episode }) {
         params={{ id: episode.id }}
         className="relative block overflow-hidden bg-surface"
       >
-        <img
-          src={episode.thumbnail}
-          alt={episode.title}
-          loading="lazy"
-          width={1024}
-          height={576}
-          className="aspect-video w-full object-cover transition-transform duration-300 group-hover:scale-[1.03]"
-        />
-        <span className="absolute right-1.5 bottom-1.5 rounded-[4px] bg-black/80 px-1.5 py-0.5 text-xs font-medium text-white">
-          {episode.duration}
-        </span>
+        {episode.thumbnail ? (
+          <img
+            src={episode.thumbnail}
+            alt={episode.title}
+            loading="lazy"
+            width={1024}
+            height={576}
+            className="aspect-video w-full object-cover transition-transform duration-300 group-hover:scale-[1.03]"
+          />
+        ) : (
+          <div className="aspect-video w-full bg-secondary" />
+        )}
+        {episode.duration && (
+          <span className="absolute right-1.5 bottom-1.5 rounded-[4px] bg-black/80 px-1.5 py-0.5 text-xs font-medium text-white">
+            {episode.duration}
+          </span>
+        )}
       </Link>
       <Link to="/watch/$id" params={{ id: episode.id }}>
         <h3 className="line-clamp-2 text-sm leading-snug font-semibold text-foreground">

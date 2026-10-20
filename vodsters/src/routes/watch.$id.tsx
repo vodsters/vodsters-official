@@ -52,7 +52,6 @@ const dislikeIcon = imagePath("dislike-icon.png");
 const dislikeIconBlack = imagePath("dislike-icon-black.png");
 const likeIconOn = imagePath("like-icon-ON.png");
 const dislikeIconOn = imagePath("dislike-icon-ON.png");
-const thumbFallback = "/images/thumb-1.jpg";
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const SITE_URL = "https://vodsters.com";
@@ -100,6 +99,7 @@ type WatchItem = {
   description: string | null;
   avatar: string | null;
   r2PlaybackUrl: string | null;
+  r2OriginalPlaybackUrl: string | null;
 };
 
 type FeedParam = { offset: number; seed?: string };
@@ -152,7 +152,8 @@ export const Route = createFileRoute("/watch/$id")({
         description: row.description,
         avatar: row.channel_avatar,
         r2PlaybackUrl: row.r2PlaybackUrl,
-        indexable: row.status === "ready" && row.visibility === "Public",
+        r2OriginalPlaybackUrl: row.r2OriginalPlaybackUrl,
+        indexable: row.visibility === "Public",
         durationSeconds: row.duration_seconds ?? null,
       },
     };
@@ -481,7 +482,7 @@ function WatchPage() {
     views: item.views ?? 0,
     createdAt: item.created_at,
     duration: formatDuration(item.duration_seconds),
-    thumbnail: item.thumbnail_url ?? thumbFallback,
+    thumbnail: item.thumbnail_url,
   }));
   const upNextItems: Episode[] = upNext.map((item) => ({
     id: item.id,
@@ -516,10 +517,10 @@ function WatchPage() {
         <main className="min-w-0 flex-1 px-4 pb-12 sm:px-6">
           <div className="flex flex-col gap-6 xl:flex-row">
             <section ref={leftRef} className="min-w-0 self-start xl:w-[56%] xl:shrink-0">
-              {episode.r2PlaybackUrl ? (
+              {episode.r2PlaybackUrl || episode.r2OriginalPlaybackUrl ? (
                 <R2Player
                   key={podcastId}
-                  src={episode.r2PlaybackUrl}
+                  src={episode.r2PlaybackUrl ?? episode.r2OriginalPlaybackUrl!}
                   title={episode.title}
                   poster={episode.thumbnail}
                   unmuteLabel={t("watch.tapToUnmute")}
@@ -549,9 +550,11 @@ function WatchPage() {
                       <Play className="size-8 translate-x-0.5 fill-current" />
                     </span>
                   </span>
-                  <span className="absolute right-3 bottom-3 rounded-[4px] bg-black/80 px-2 py-0.5 text-xs font-medium text-white">
-                    {episode.duration}
-                  </span>
+                  {episode.duration && (
+                    <span className="absolute right-3 bottom-3 rounded-[4px] bg-black/80 px-2 py-0.5 text-xs font-medium text-white">
+                      {episode.duration}
+                    </span>
+                  )}
                 </button>
               )}
 

@@ -26,7 +26,6 @@ import { SubscribeButton } from "@/components/vodsters/SubscribeButton";
 import { useI18n } from "@/lib/i18n";
 import { formatSubscribers } from "@/lib/format";
 import type { Episode } from "@/data/podcasts";
-const thumbFallback = "/images/featured-podcaster.jpg";
 const avatarFallback = "/images/avatar-1.jpg";
 const bannerFallback = "/images/channel-banner.jpg";
 
@@ -198,7 +197,7 @@ function ChannelPage() {
     views: formatViews(row.views ?? 0, lang),
     posted: relativeDate(row.created_at, lang),
     duration: formatDuration(row.duration_seconds),
-    thumbnail: row.thumbnail_url ?? thumbFallback,
+    thumbnail: row.thumbnail_url,
   }));
 
   const promptSignIn = (next: "watch" | "upload") => {

@@ -22,7 +22,7 @@ export type Episode = {
   views: string;
   posted: string;
   duration: string;
-  thumbnail: string;
+  thumbnail: string | null;
 };
 
 export type Podcaster = {

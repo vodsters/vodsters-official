@@ -3,6 +3,7 @@ import { AwsClient } from "aws4fetch";
 const MAX_FILE_SIZE = 30 * 1024 * 1024 * 1024;
 const PART_SIZE = 32 * 1024 * 1024;
 const SIGNED_URL_TTL_SECONDS = 60 * 60;
+const PLAYBACK_URL_TTL_SECONDS = 6 * 60 * 60;
 const SESSION_TTL_SECONDS = 24 * 60 * 60;
 
 type UploadSession = {
@@ -130,6 +131,21 @@ function xmlEscape(value: string): string {
 
 function assertSuccess(response: Response, action: string): void {
   if (!response.ok) throw new Error(`R2 ${action} failed (${response.status}).`);
+}
+
+/** Creates a temporary read URL for one original while its HLS output is pending. */
+export async function signR2OriginalPlaybackUrl(objectKey: string): Promise<string> {
+  if (!objectKey || objectKey.startsWith("/") || objectKey.split("/").includes("..")) {
+    throw new Error("Invalid R2 original object key.");
+  }
+  const { client } = config();
+  const url = new URL(objectUrl(objectKey));
+  url.searchParams.set("X-Amz-Expires", String(PLAYBACK_URL_TTL_SECONDS));
+  const signed = await client.sign(url, {
+    method: "GET",
+    aws: { signQuery: true, service: "s3", region: "auto" },
+  });
+  return signed.url;
 }
 
 export async function createR2MultipartSession(params: {

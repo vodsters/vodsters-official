@@ -13,7 +13,7 @@ function escapeIlike(value: string): string {
   return value.replace(/[%_\\]/g, (m) => `\\${m}`);
 }
 
-/** Public, ready podcasts whose title or description matches the query. */
+/** Public podcasts whose title or description matches the query. */
 export const searchPodcasts = createServerFn({ method: "GET" })
   .inputValidator((input) => querySchema.parse(input))
   .handler(async ({ data }) => {
@@ -25,7 +25,6 @@ export const searchPodcasts = createServerFn({ method: "GET" })
       .from("podcasts")
       .select(publicSelect)
       .eq("visibility", "Public")
-      .eq("status", "ready")
       .or(`title.ilike.${pattern},description.ilike.${pattern}`)
       .order("views", { ascending: false })
       .order("id", { ascending: false })

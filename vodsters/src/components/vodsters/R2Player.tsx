@@ -57,7 +57,7 @@ export function R2Player({
   unmuteLabel,
   onPlay,
 }: {
-  /** Public HLS master playlist URL produced by the R2 transcoder. */
+  /** HLS master URL, or a temporary MP4 URL while HLS processing is pending. */
   src: string;
   title: string;
   poster?: string | null;
@@ -123,12 +123,17 @@ export function R2Player({
       }
     };
 
-    console.info("[player] initializing HLS source", {
+    const isDirectFile = /\.(mp4|m4v|mov|webm|mkv)$/i.test(new URL(manifest).pathname);
+    console.info("[player] initializing source", {
       manifest,
+      format: isDirectFile ? "direct-file" : "hls",
       nativeHls: Boolean(video.canPlayType("application/vnd.apple.mpegurl")),
     });
     const native = video.canPlayType("application/vnd.apple.mpegurl");
-    import("hls.js")
+    if (isDirectFile) {
+      video.src = manifest;
+      void start();
+    } else import("hls.js")
       .then(({ default: HlsCtor }) => {
         if (cancelled) return;
         if (HlsCtor.isSupported()) {

@@ -5,6 +5,7 @@ import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 const createSchema = z.object({
   r2OriginalKey: z.string().min(1).max(600),
   sourceSizeBytes: z.number().int().positive().max(30 * 1024 * 1024 * 1024),
+  durationSeconds: z.number().positive().max(24 * 60 * 60).nullable().optional(),
   title: z.string().min(1).max(200),
   description: z.string().max(5000).optional().nullable(),
   category: z.string().min(1).max(60),
@@ -50,7 +51,7 @@ export const createPodcast = createServerFn({ method: "POST" })
         r2_original_key: data.r2OriginalKey,
         r2_media_prefix: `${data.r2OriginalKey.slice(0, data.r2OriginalKey.lastIndexOf("/") + 1)}hls/`,
         source_size_bytes: data.sourceSizeBytes,
-        duration_seconds: null,
+        duration_seconds: data.durationSeconds ?? null,
         thumbnail_url: data.thumbnailPath
           ? `/api/public/thumbnails/${data.thumbnailPath}`
           : null,
@@ -270,23 +271,49 @@ export const getPublicPodcast = createServerFn({ method: "GET" })
     const { createPublicClient } = await import("./public-client.server");
     const client = createPublicClient();
 
-    const { data: row } = await client
+    let { data: row } = await client
       .from("podcasts")
       .select(publicSelect)
       .eq("id", data.id)
       .maybeSingle();
 
+    // Source keys stay server-side. Read one only for a listed video still
+    // waiting for its HLS playback key.
+    let originalKey: string | null = null;
+    if (!row || (row.status === "processing" && !row.r2_playback_key)) {
+      const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+      const { data: pending } = await supabaseAdmin
+        .from("podcasts")
+        .select(`${publicSelect}, r2_original_key`)
+        .eq("id", data.id)
+        .eq("status", "processing")
+        .in("visibility", ["Public", "Unlisted"])
+        .maybeSingle();
+      if (pending) {
+        const { r2_original_key: fetchedOriginalKey, ...publicFields } = pending;
+        originalKey = fetchedOriginalKey;
+        if (!row) {
+          row = publicFields;
+        }
+      }
+    }
+
     if (!row) return null;
     const { attachHandles } = await import("./channel-handles.server");
     const { publicR2Url } = await import("./r2-public.server");
     const [withHandle] = await attachHandles(client, [row]);
-    return withHandle
-      ? {
-          ...withHandle,
-          r2PlaybackUrl: publicR2Url(withHandle.r2_playback_key),
-          thumbnail_url: withHandle.thumbnail_url ?? publicR2Url(withHandle.r2_thumbnail_key),
-        }
-      : null;
+    if (!withHandle) return null;
+    let r2OriginalPlaybackUrl: string | null = null;
+    if (!withHandle.r2_playback_key && originalKey) {
+      const { signR2OriginalPlaybackUrl } = await import("./r2-upload.server");
+      r2OriginalPlaybackUrl = await signR2OriginalPlaybackUrl(originalKey);
+    }
+    return {
+      ...withHandle,
+      r2PlaybackUrl: publicR2Url(withHandle.r2_playback_key),
+      r2OriginalPlaybackUrl,
+      thumbnail_url: withHandle.thumbnail_url ?? publicR2Url(withHandle.r2_thumbnail_key),
+    };
   });
 
 // NOTE: returns a deterministic newest-first order. Feeds that want a random
@@ -300,7 +327,6 @@ export const listPublicPodcasts = createServerFn({ method: "GET" }).handler(asyn
     .from("podcasts")
     .select(publicSelect)
     .eq("visibility", "Public")
-    .eq("status", "ready")
     .order("created_at", { ascending: false })
     .order("id", { ascending: false })
     .limit(60);
@@ -324,7 +350,6 @@ export const listPublicPodcastsByCategory = createServerFn({ method: "GET" })
       .from("podcasts")
       .select(publicSelect)
       .eq("visibility", "Public")
-      .eq("status", "ready")
       .eq("category", data.category)
       .order("created_at", { ascending: false })
       .order("id", { ascending: false })
@@ -349,7 +374,6 @@ export const listCreatorPodcasts = createServerFn({ method: "GET" })
       .from("podcasts")
       .select(publicSelect)
       .eq("visibility", "Public")
-      .eq("status", "ready")
       .eq("user_id", data.creatorId)
       .order("created_at", { ascending: false });
 
@@ -399,7 +423,6 @@ export const listHomeFeed = createServerFn({ method: "GET" })
       .from("podcasts")
       .select("id")
       .eq("visibility", "Public")
-      .eq("status", "ready");
     if (data.category) idQuery = idQuery.eq("category", data.category);
     if (data.excludeId) idQuery = idQuery.neq("id", data.excludeId);
     // Signed-in viewers never see their own videos here. Identity comes only

@@ -2,7 +2,7 @@ import { createFileRoute, Link } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
-import { Globe, Loader2, Lock, MoreVertical, Pencil, Trash2 } from "lucide-react";
+import { Film, Globe, Loader2, Lock, MoreVertical, Pencil, Trash2 } from "lucide-react";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -201,6 +201,7 @@ function YourPodcastsPage() {
                         title: item.title,
                         description: item.description,
                         category: item.category,
+                        thumbnailUrl: item.thumbnail_url,
                       })
                     }
                     onVisibilityChange={(visibility) =>
@@ -226,7 +227,18 @@ function YourPodcastsPage() {
       <UploadDialog
         open={uploadOpen}
         onOpenChange={setUploadOpen}
-        onUploaded={() => void queryClient.invalidateQueries({ queryKey: ["my-podcasts"] })}
+        onUploaded={() => {
+          for (const queryKey of [
+            ["my-podcasts"],
+            ["home-feed"],
+            ["search-podcasts"],
+            ["creator-podcasts"],
+            ["subscription-feed"],
+            ["up-next"],
+          ]) {
+            void queryClient.invalidateQueries({ queryKey });
+          }
+        }}
       />
     </div>
   );
@@ -253,6 +265,11 @@ function Row({
   onVisibilityChange: (visibility: "Public" | "Private") => void;
 }) {
   const ready = item.status === "ready";
+  const canOpen = ready || (
+    item.status === "processing" &&
+    Boolean(item.r2_original_key) &&
+    item.visibility !== "Private"
+  );
 
   return (
     <tr className="border-b border-border">
@@ -291,15 +308,17 @@ function Row({
               />
             ) : (
               <div className="grid aspect-video w-full place-items-center text-muted-foreground">
-                <Loader2 className="size-5 animate-spin" />
+                <Film className="size-6" />
               </div>
             )}
-            <span className="absolute right-1.5 bottom-1.5 rounded-[4px] bg-black/80 px-1.5 py-0.5 text-xs font-medium text-white">
-              {formatDuration(item.duration_seconds)}
-            </span>
+            {formatDuration(item.duration_seconds) && (
+              <span className="absolute right-1.5 bottom-1.5 rounded-[4px] bg-black/80 px-1.5 py-0.5 text-xs font-medium text-white">
+                {formatDuration(item.duration_seconds)}
+              </span>
+            )}
           </div>
           <div className="min-w-0">
-            {ready ? (
+            {canOpen ? (
               <Link
                 to="/watch/$id"
                 params={{ id: item.id }}
@@ -310,14 +329,8 @@ function Row({
             ) : (
               <span className="line-clamp-2 max-w-sm text-lg text-foreground">{item.title}</span>
             )}
-            {item.status === "error" ? (
+            {item.status === "error" && (
               <span className="mt-1 block text-xs text-destructive">{t("yours.failed")}</span>
-            ) : (
-              !ready && (
-                <span className="mt-1 flex items-center gap-2 text-xs text-muted-foreground">
-                  <Loader2 className="size-3 animate-spin" /> {t("yours.processing")}
-                </span>
-              )
             )}
           </div>
         </div>
