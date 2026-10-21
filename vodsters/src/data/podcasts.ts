@@ -11,7 +11,7 @@ const avatar3 = "/images/avatar-3.jpg";
 const avatar4 = "/images/avatar-4.jpg";
 const avatar5 = "/images/avatar-5.jpg";
 const avatar6 = "/images/avatar-6.jpg";
-
+ 
 export type Episode = {
   id: string;
   title: string;
