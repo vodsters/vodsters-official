@@ -48,6 +48,7 @@ const variants = [
 ];
 
 const minDurationSeconds = 300;
+const maxProcessingAttempts = 5;
 const exemptEmail = "santyofff@gmail.com";
 
 async function mapWithConcurrency(items, concurrency, task) {
@@ -130,17 +131,6 @@ async function uploadFile(localPath, key, contentType) {
   }));
 }
 
-async function removePrefix(prefix) {
-  let continuationToken;
-  do {
-    const { ListObjectsV2Command } = await import("@aws-sdk/client-s3");
-    const result = await s3.send(new ListObjectsV2Command({ Bucket: mediaBucket, Prefix: prefix, ContinuationToken: continuationToken }));
-    const keys = (result.Contents || []).map((item) => item.Key).filter(Boolean);
-    await Promise.all(keys.map((Key) => s3.send(new DeleteObjectCommand({ Bucket: mediaBucket, Key }))));
-    continuationToken = result.IsTruncated ? result.NextContinuationToken : undefined;
-  } while (continuationToken);
-}
-
 async function probe(inputPath) {
   const { stdout } = await new Promise((resolve, reject) => {
     const child = spawn("ffprobe", ["-v", "error", "-show_entries", "format=duration:stream=codec_type,height,width", "-of", "json", inputPath], { stdio: ["ignore", "pipe", "pipe"] });
@@ -193,13 +183,21 @@ async function notifyReady(row) {
   }
 }
 
-async function finishError(job, message) {
-  await supabase.from("podcasts").update({
-    status: job.status === "ready" ? "ready" : "error",
+async function finishError(job, message, { retryable = true } = {}) {
+  const willRetry = retryable && Number(job.processing_attempts) < maxProcessingAttempts;
+  const { data, error } = await supabase.from("podcasts").update({
+    status: willRetry ? "processing" : "error",
     processing_error: message.slice(0, 1000),
     processing_worker_id: null,
-    processing_claimed_at: job.status === "ready" ? new Date().toISOString() : null,
-  }).eq("id", job.id).eq("processing_worker_id", workerId).in("status", ["processing", "ready"]);
+    processing_claimed_at: willRetry ? new Date().toISOString() : null,
+  }).eq("id", job.id).eq("processing_worker_id", workerId).in("status", ["processing", "ready"]).select("id,status").maybeSingle();
+  if (error) {
+    console.error(`[job ${job.id}] failed to save processing failure state`, error.message);
+  } else if (!data) {
+    console.error(`[job ${job.id}] did not save processing failure state: worker claim no longer matches`);
+  } else {
+    console.error(`[job ${job.id}] marked ${data.status} after processing failure`, { attempts: job.processing_attempts, willRetry });
+  }
 }
 
 async function processJob(job) {
@@ -226,7 +224,7 @@ async function processJob(job) {
     const { data: auth } = await supabase.auth.admin.getUserById(job.user_id);
     if (metadata.duration < minDurationSeconds && auth.user?.email?.toLowerCase() !== exemptEmail) {
       await s3.send(new DeleteObjectCommand({ Bucket: originalsBucket, Key: job.r2_original_key }));
-      await finishError(job, "Video is shorter than the minimum allowed duration.");
+      await finishError(job, "Video is shorter than the minimum allowed duration.", { retryable: false });
       return;
     }
 
@@ -258,13 +256,20 @@ async function processJob(job) {
       return { height: rendition.height, bandwidth: rendition.bandwidth, sourceHeight: metadata.height, sourceWidth: metadata.width };
     });
 
-    console.log(`[job ${job.id}] extracting thumbnail`);
-    const thumbPath = path.join(workDir, "thumbnail.jpg");
-    await run("ffmpeg", ["-hide_banner", "-loglevel", "error", "-y", "-ss", "1", "-i", sourcePath, "-frames:v", "1", "-vf", "scale=640:-2", "-q:v", "3", thumbPath], { podcastId: job.id, label: "extract thumbnail" });
-    const thumbnailKey = `${prefix}thumbnail.jpg`;
-    console.log(`[job ${job.id}] uploading thumbnail`, { key: thumbnailKey });
-    await withProgress(job.id, "uploading thumbnail to R2", () => uploadFile(thumbPath, thumbnailKey, "image/jpeg"));
-    console.log(`[job ${job.id}] thumbnail uploaded`);
+    let thumbnailKey = job.r2_thumbnail_key || null;
+    if (job.thumbnail_url) {
+      console.log(`[job ${job.id}] keeping existing uploaded thumbnail; skipping FFmpeg thumbnail extraction`, {
+        thumbnailUrl: job.thumbnail_url,
+      });
+    } else {
+      console.log(`[job ${job.id}] extracting thumbnail`);
+      const thumbPath = path.join(workDir, "thumbnail.jpg");
+      await run("ffmpeg", ["-hide_banner", "-loglevel", "error", "-y", "-ss", "1", "-i", sourcePath, "-frames:v", "1", "-vf", "scale=640:-2", "-q:v", "3", thumbPath], { podcastId: job.id, label: "extract thumbnail" });
+      thumbnailKey = `${prefix}thumbnail.jpg`;
+      console.log(`[job ${job.id}] uploading thumbnail`, { key: thumbnailKey });
+      await withProgress(job.id, "uploading thumbnail to R2", () => uploadFile(thumbPath, thumbnailKey, "image/jpeg"));
+      console.log(`[job ${job.id}] thumbnail uploaded`);
+    }
     const masterKey = `${prefix}master.m3u8`;
     const masterPath = path.join(workDir, "master.m3u8");
     await (await import("node:fs/promises")).writeFile(masterPath, masterPlaylist(outputs));
@@ -273,19 +278,21 @@ async function processJob(job) {
     console.log(`[job ${job.id}] master playlist uploaded`);
 
     console.log(`[job ${job.id}] updating podcast row in Supabase`);
-    const { error } = await withProgress(job.id, "saving processing result to Supabase", () => supabase.from("podcasts").update({
+    const { data: updated, error } = await withProgress(job.id, "saving processing result to Supabase", () => supabase.from("podcasts").update({
       status: "ready", duration_seconds: metadata.duration, r2_playback_key: masterKey,
       r2_thumbnail_key: thumbnailKey, processing_error: null,
       thumbnail_url: job.thumbnail_url || `${publicBase}/${thumbnailKey.split("/").map(encodeURIComponent).join("/")}`,
       processing_worker_id: null, processing_claimed_at: null,
-    }).eq("id", job.id).eq("processing_worker_id", workerId).in("status", ["processing", "ready"]));
+    }).eq("id", job.id).eq("processing_worker_id", workerId).in("status", ["processing", "ready"]).select("id,status").maybeSingle());
     if (error) throw new Error(`Supabase completion update failed: ${error.message}`);
+    if (!updated) throw new Error("Supabase completion update matched no claimed podcast row");
     console.log(`[job ${job.id}] Supabase row updated successfully`);
     console.log(`[job ${job.id}] ready (${Math.round(metadata.duration)}s, ${outputs.map((o) => o.height).join("p/")}p)`);
     await notifyReady(job);
   } catch (error) {
     console.error(`[job ${job.id}] failed`, error);
-    if (prefix) await removePrefix(prefix).catch((cleanupError) => console.error("[cleanup] media prefix removal failed", cleanupError));
+    // Do not delete the shared video prefix here: it may contain a previously
+    // published version. Partial attempt files are safer to clean separately.
     await finishError(job, error instanceof Error ? error.message : "Unknown processing error");
   } finally {
     clearInterval(heartbeat);
