@@ -1,0 +1,14 @@
+name: Deploy to Cloudflare
+on:
+  push:
+    branches:
+      - dev
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - run: |
+          curl -X POST \
+            -H "Content-Type: application/json" \
+            -d '{"branch": "dev"}' \
+            "${{ secrets.CLOUDFLARE_DEPLOY_HOOK_URL }}"
