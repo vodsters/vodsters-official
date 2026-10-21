@@ -250,7 +250,7 @@ async function processJob(job) {
           const type = file.endsWith(".m3u8") ? "application/vnd.apple.mpegurl" : "video/mp2t";
           await uploadFile(path.join(dir, file), `${prefix}${rendition.height}p/${file}`, type);
           if ((i + 1) % 10 === 0 || i + 1 === files.length) console.log(`[job ${job.id}] uploaded ${rendition.height}p files`, { uploaded: i + 1, total: files.length });
-        }
+        } 
       });
       console.log(`[job ${job.id}] uploaded ${rendition.height}p HLS`);
       return { height: rendition.height, bandwidth: rendition.bandwidth, sourceHeight: metadata.height, sourceWidth: metadata.width };
