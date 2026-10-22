@@ -10,7 +10,7 @@ export default defineConfig(({ mode }) => {
   // Vite exposes only VITE_* values to browser code. Copy these explicitly
   // into the server process so server-only code can read local .env.local flags.
   const localEnv = loadEnv(mode, process.cwd(), "");
-  for (const name of ["APP_ENV", "ALLOW_UNVERIFIED_UPLOADS"] as const) {
+  for (const name of ["APP_ENV", "ALLOW_UNVERIFIED_UPLOADS", "MAINTENANCE"] as const) {
     if (process.env[name] === undefined && localEnv[name] !== undefined) {
       process.env[name] = localEnv[name];
     }

@@ -2,6 +2,7 @@ import "./lib/error-capture";
 
 import { consumeLastCapturedError } from "./lib/error-capture";
 import { renderErrorPage } from "./lib/error-page";
+import { isMaintenanceOn, shouldBypassMaintenance } from "./lib/maintenance";
 
 type ServerEntry = {
   fetch: (request: Request, env: unknown, ctx: unknown) => Promise<Response> | Response;
@@ -46,6 +47,17 @@ function isH3SwallowedErrorBody(body: string): boolean {
 
 export default {
   async fetch(request: Request, env: unknown, ctx: unknown) {
+    const url = new URL(request.url);
+    const maintenanceOn = isMaintenanceOn(process.env["MAINTENANCE"]);
+
+    if (!maintenanceOn && shouldBypassMaintenance(url.pathname) && url.pathname.startsWith("/maintenance")) {
+      return Response.redirect(new URL("/", url), 302);
+    }
+
+    if (maintenanceOn && !shouldBypassMaintenance(url.pathname)) {
+      return Response.redirect(new URL("/maintenance", url), 302);
+    }
+
     try {
       const handler = await getServerEntry();
       const response = await handler.fetch(request, env, ctx);
