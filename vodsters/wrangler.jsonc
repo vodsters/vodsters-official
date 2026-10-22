@@ -9,7 +9,6 @@
     "directory": "dist/client"
   },
   "no_bundle": true,
-  "keep_vars": true,
   "rules": [
     {
       "type": "ESModule",
