@@ -16,8 +16,11 @@ import { formatDuration, formatViews, relativeDate } from "@/lib/format";
 import { useAuth } from "@/hooks/useAuth";
 import { useI18n } from "@/lib/i18n";
 import type { Episode } from "@/data/podcasts";
+import { requireAuthenticatedRoute } from "@/lib/require-authenticated-route";
 
 export const Route = createFileRoute("/subscriptions")({
+  ssr: false,
+  beforeLoad: requireAuthenticatedRoute,
   head: () => ({
     meta: [
       { name: "robots", content: "noindex" },
