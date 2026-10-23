@@ -109,26 +109,20 @@ export function R2Player({
     const start = async () => {
       try {
         await video.play();
-      } catch (error) {
-        console.info("[player] autoplay attempt was rejected", error);
+      } catch {
         if (cancelled || saved?.muted) return;
         forcedMuteRef.current = true;
         video.muted = true;
         setNeedsUnmute(true);
         try {
           await video.play();
-        } catch (mutedError) {
-          console.info("[player] muted autoplay attempt was rejected; user interaction is needed", mutedError);
+        } catch {
+          return;
         }
       }
     };
 
     const isDirectFile = /\.(mp4|m4v|mov|webm|mkv)$/i.test(new URL(manifest).pathname);
-    console.info("[player] initializing source", {
-      manifest,
-      format: isDirectFile ? "direct-file" : "hls",
-      nativeHls: Boolean(video.canPlayType("application/vnd.apple.mpegurl")),
-    });
     const native = video.canPlayType("application/vnd.apple.mpegurl");
     if (isDirectFile) {
       video.src = manifest;
@@ -146,33 +140,19 @@ export function R2Player({
               .sort((a, b) => b.height - a.height);
             const seen = new Set<number>();
             setLevels(lv.filter((l) => (seen.has(l.height) ? false : (seen.add(l.height), true))));
-            console.info("[player] HLS manifest parsed", {
-              manifest,
-              levels: hls.levels.map((item) => ({ height: item.height, bitrate: item.bitrate })),
-            });
             void start();
           });
           hls.on(HlsCtor.Events.ERROR, (_e, d) => {
-            console.error("[player] HLS error", {
-              type: d.type,
-              details: d.details,
-              fatal: d.fatal,
-              responseCode: d.response?.code,
-              reason: d.reason,
-            });
             if (d.fatal && !cancelled) {
+              console.error("[player] fatal HLS error", {
+                type: d.type,
+                details: d.details,
+                responseCode: d.response?.code,
+                reason: d.reason,
+              });
               hls.destroy();
               setFallback(true);
             }
-          });
-          hls.on(HlsCtor.Events.MANIFEST_LOADING, (_e, d) => {
-            console.info("[player] requesting HLS manifest", { url: d.url });
-          });
-          hls.on(HlsCtor.Events.MANIFEST_LOADED, (_e, d) => {
-            console.info("[player] HLS manifest response received", {
-              url: d.url,
-              levelCount: d.levels?.length ?? 0,
-            });
           });
           hls.on(HlsCtor.Events.LEVEL_SWITCHED, (_e, d) => {
             setAutoHeight(hls.levels[d.level]?.height ?? null);

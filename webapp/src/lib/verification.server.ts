@@ -65,48 +65,20 @@ export async function getVerificationRow(userId: string): Promise<VerificationRo
  * un-lifted identity ban row. Checked on the server before every upload.
  */
 export async function isUploadAllowed(userId: string): Promise<boolean> {
-  console.log("[UPLOAD 1] Checking KYC configuration");
-
   const { KYC_ENABLED } = await import("./kyc-config");
   const testingEnabled = unverifiedUploadTestingEnabled();
 
-  console.log("[UPLOAD 2] Configuration", {
-    KYC_ENABLED,
-    testingEnabled,
-  });
-
   if (!KYC_ENABLED || testingEnabled) {
-    console.log("[UPLOAD 3] Checking identity block");
-    const blocked = await isIdentityBlocked(userId);
-
-    console.log("[UPLOAD 4] Identity block result", { blocked });
-
-    return !blocked;
+    return !(await isIdentityBlocked(userId));
   }
 
-  console.log("[UPLOAD 5] Getting verification row");
   const row = await getVerificationRow(userId);
 
-  console.log("[UPLOAD 6] Verification row retrieved", {
-    status: row.status,
-    upload_blocked: row.upload_blocked,
-  });
-
   if (!(UPLOAD_ALLOWED_STATUSES as string[]).includes(row.status)) {
-    console.log("[UPLOAD 7] Upload denied: status not allowed", {
-      status: row.status,
-      allowedStatuses: UPLOAD_ALLOWED_STATUSES,
-    });
-
     return false;
   }
 
-  if (row.upload_blocked) {
-    console.log("[UPLOAD 8] Upload denied: upload_blocked is true");
-    return false;
-  }
-
-  console.log("[UPLOAD 9] Querying identity_bans");
+  if (row.upload_blocked) return false;
 
   const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
 
@@ -118,23 +90,10 @@ export async function isUploadAllowed(userId: string): Promise<boolean> {
     .maybeSingle();
 
   if (error) {
-    console.error("[UPLOAD ERROR] Failed to query identity_bans", {
-      code: error.code,
-      message: error.message,
-    });
-
     throw new Error(`Unable to check identity ban status: ${error.message}`);
   }
 
-  console.log("[UPLOAD 10] Identity ban query completed", {
-    hasActiveBan: !!ban,
-  });
-
-  const allowed = !ban;
-
-  console.log("[UPLOAD 11] Final upload permission", { allowed });
-
-  return allowed;
+  return !ban;
 }
 
 

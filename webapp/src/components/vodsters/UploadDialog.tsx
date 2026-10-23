@@ -258,7 +258,6 @@ export function UploadDialog({
     setEtaSeconds(null);
     speedRef.current.reset();
     setSending(true);
-    console.info("[r2-upload] selected file", { fileSizeBytes: file.size, contentType: file.type });
 
     try {
       const stored = loadR2UploadSession(file);
@@ -278,11 +277,6 @@ export function UploadDialog({
         uploadStage = "create multipart session";
         const created = await createR2Session({
           data: { fileName: file.name, contentType: file.type, fileSize: file.size },
-        });
-        console.info("[r2-upload] multipart session created", {
-          objectKey: created.objectKey,
-          partSizeBytes: created.partSizeBytes,
-          partCount: created.partCount,
         });
         session = { ...created, fingerprint: "", fileName: file.name, createdAt: Date.now() };
         saveR2UploadSession(created, file);
@@ -322,10 +316,6 @@ export function UploadDialog({
       }, controller.signal);
 
       uploadRef.current = null;
-      console.info("[r2-upload] multipart upload completed", {
-        objectKey: result.objectKey,
-        sizeBytes: result.size,
-      });
       pendingR2SessionRef.current = null;
       completedObjectRef.current = result.objectKey;
       setRetrying(false);
@@ -336,20 +326,12 @@ export function UploadDialog({
       setR2ObjectKey(result.objectKey);
       clearR2UploadSession();
 } catch (error) {
-  console.error("[r2-upload] FAILED", {
+  console.error("[r2-upload] upload failed", {
     stage: uploadStage,
-    fileName: file.name,
     fileSizeBytes: file.size,
-    contentType: file.type,
     isResuming,
-    timestamp: new Date().toISOString(),
-    error,
+    message: error instanceof Error ? error.message : String(error),
   });
-
-  if (error instanceof Error) {
-    console.error("[r2-upload] Error stack:", error.stack);
-    console.error("[r2-upload] Error cause:", error.cause);
-  }
 
   if (cancelledRef.current) {
     setSending(false);
@@ -383,7 +365,6 @@ export function UploadDialog({
       if (!coverFile && fileRef.current) {
         const frame = await generateVideoThumbnail(fileRef.current);
         if (frame) coverFile = new File([frame], "video-frame.jpg", { type: "image/jpeg" });
-        else console.warn("[thumbnail] Could not capture a frame from the uploaded video");
       }
       if (coverFile) {
         if (!user) throw new Error(t("upload.thumbFailed"));
@@ -403,7 +384,6 @@ export function UploadDialog({
             contentType: coverFile.type || "unknown",
           });
           if (thumbFile) throw new Error(`${t("upload.thumbFailed")} ${error.message}`);
-          console.warn("[thumbnail] Automatic frame upload failed; processor will generate a cover", error.message);
         } else {
           thumbnailPath = path;
           // 1200x630 copy used only for social link previews.

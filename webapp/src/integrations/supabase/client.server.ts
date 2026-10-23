@@ -30,24 +30,13 @@ function createSupabaseFetch(supabaseKey: string): typeof fetch {
 }
 
 function createSupabaseAdminClient() {
-  console.log("[SUPABASE ADMIN 1] Initializing client");
-
   const SUPABASE_URL = process.env["SUPABASE_URL"];
   const SUPABASE_SERVICE_ROLE_KEY =
     process.env["SUPABASE_SERVICE_ROLE_KEY"];
 
-  console.log("[SUPABASE ADMIN 2] Environment check", {
-    hasUrl: Boolean(SUPABASE_URL),
-    hasKey: Boolean(SUPABASE_SERVICE_ROLE_KEY),
-    url: SUPABASE_URL,
-    keyPrefix: SUPABASE_SERVICE_ROLE_KEY?.slice(0, 12),
-  });
-
   if (!SUPABASE_URL || !SUPABASE_SERVICE_ROLE_KEY) {
     throw new Error("Missing Supabase environment variables");
   }
-
-  console.log("[SUPABASE ADMIN 3] Creating Supabase client");
 
   return createClient<Database>(
     SUPABASE_URL,

@@ -63,7 +63,6 @@ function putPart(
         reject(new Error("R2 did not expose the part ETag. Check the R2 bucket CORS ExposeHeaders setting includes ETag."));
         return;
       }
-      console.info("[r2-upload] part uploaded", { partNumber, partBytes: body.size, status: xhr.status });
       resolve(etag);
     };
     const abort = () => xhr.abort();
@@ -85,13 +84,7 @@ export async function uploadR2MultipartFile(
   onProgress: (bytesSent: number, bytesTotal: number) => void,
   signal?: AbortSignal,
 ): Promise<{ objectKey: string; size: number }> {
-  console.info("[r2-upload] multipart transfer started", {
-    fileSizeBytes: file.size,
-    partSizeBytes: session.partSizeBytes,
-    totalParts: session.partCount,
-  });
   const listed = await actions.listParts(session.sessionToken);
-  console.info("[r2-upload] found existing multipart parts", { uploadedParts: listed.parts.length });
   const uploaded = new Map<number, R2UploadedPart>(listed.parts.map((part) => [part.partNumber, part]));
   const activeBytes = new Map<number, number>();
   const partNumbers = Array.from({ length: session.partCount }, (_, index) => index + 1);
@@ -120,11 +113,9 @@ export async function uploadR2MultipartFile(
     const batch = pending.slice(signCursor, signCursor + MAX_SIGNED_PARTS_PER_REQUEST);
     signCursor += batch.length;
     if (batch.length === 0) return;
-    console.info("[r2-upload] requesting signed part URLs", { partCount: batch.length });
     signBatchPromise = actions.signParts(session.sessionToken, batch)
       .then((urls) => {
         for (const item of urls) signedUrls.set(item.partNumber, item.url);
-        console.info("[r2-upload] received signed part URLs", { requested: batch.length, received: urls.length });
       })
       .catch((error: unknown) => { signedError = error; })
       .finally(() => { signBatchPromise = null; });
@@ -153,7 +144,6 @@ export async function uploadR2MultipartFile(
       if (signal?.aborted) throw new DOMException("Upload cancelled", "AbortError");
       const url = await takeUrl(partNumber);
       try {
-        console.info("[r2-upload] uploading part", { partNumber, attempt: attempt + 1, partBytes: body.size });
         const etag = await putPart(url, body, partNumber, signal, (sent) => {
           activeBytes.set(partNumber, sent);
           reportProgress();
@@ -167,12 +157,6 @@ export async function uploadR2MultipartFile(
         reportProgress();
         if (signal?.aborted) throw error;
         const status = (error as { status?: number } | null)?.status;
-        console.warn("[r2-upload] part attempt failed", {
-          partNumber,
-          attempt: attempt + 1,
-          status: status ?? 0,
-          error: error instanceof Error ? error.message : String(error),
-        });
         if (status === 403) await refillSignedUrls(partNumber);
         else if (status !== undefined && status >= 400 && status < 500) throw error;
         else if (attempt + 1 < MAX_RETRIES) await wait(Math.min(30_000, 1_000 * 2 ** attempt), signal);
@@ -196,7 +180,6 @@ export async function uploadR2MultipartFile(
     () => worker(),
   ));
   reportProgress();
-  console.info("[r2-upload] all parts uploaded; requesting completion", { partCount: uploaded.size });
   return actions.complete(session.sessionToken, [...uploaded.values()]
     .sort((a, b) => a.partNumber - b.partNumber)
     .map(({ partNumber, etag }) => ({ partNumber, etag })));

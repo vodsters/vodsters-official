@@ -81,7 +81,6 @@ export function EditPodcastDialog({
           .upload(path, thumbFile, { upsert: true, contentType: thumbFile.type });
         if (error) {
           toast.error(t("upload.thumbFailedKeep"));
-          console.log("eeeeeeee", error)
         }
         else {
           thumbnailPath = path;
