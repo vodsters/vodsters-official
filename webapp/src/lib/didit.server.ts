@@ -67,8 +67,7 @@ async function diditFetch<T>(path: string, init?: RequestInit): Promise<T> {
     },
   });
   if (!response.ok) {
-    const body = await response.text();
-    console.error(`[didit] ${init?.method ?? "GET"} ${path} -> ${response.status}: ${body.slice(0, 500)}`);
+    console.error(`[didit] ${init?.method ?? "GET"} ${path} failed (${response.status})`);
     throw new Error(`Didit request failed (${response.status})`);
   }
   // Some endpoints return 204/empty bodies.

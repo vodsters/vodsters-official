@@ -9,12 +9,8 @@ async function logR2UploadOperation<T>(
   details: Record<string, string | number>,
   run: () => Promise<T>,
 ): Promise<T> {
-  const startedAt = Date.now();
-  console.info(`[r2-upload] ${operation} started`, details);
   try {
-    const result = await run();
-    console.info(`[r2-upload] ${operation} completed`, { ...details, durationMs: Date.now() - startedAt });
-    return result;
+    return await run();
   } catch (error) {
     const cause = error instanceof Error ? error.cause : undefined;
     const causeDetails = cause && typeof cause === "object"
@@ -22,7 +18,6 @@ async function logR2UploadOperation<T>(
       : null;
     console.error(`[r2-upload] ${operation} failed`, {
       ...details,
-      durationMs: Date.now() - startedAt,
       errorName: error instanceof Error ? error.name : "UnknownError",
       errorMessage: error instanceof Error ? error.message : String(error),
       causeName: typeof causeDetails?.name === "string" ? causeDetails.name : undefined,
