@@ -28,8 +28,11 @@ import {
 import { formatDate, formatDuration } from "@/lib/format";
 import { useI18n, type Translate } from "@/lib/i18n";
 import { toast } from "sonner";
+import { requireAuthenticatedRoute } from "@/lib/require-authenticated-route";
 
 export const Route = createFileRoute("/your-videos")({
+  ssr: false,
+  beforeLoad: requireAuthenticatedRoute,
   validateSearch: (search) => {
     const upload = (search as Record<string, unknown>)["upload"];
     return upload === "1" ? { upload: "1" } : {};
