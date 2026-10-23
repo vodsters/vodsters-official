@@ -30,7 +30,7 @@ type Row = {
 const bodySchema = z.string().trim().min(1).max(2000);
 
 export const listPodcastComments = createServerFn({ method: "GET" })
-  .inputValidator((input) => z.object({ podcastId: z.string().uuid() }).parse(input))
+  .validator((input) => z.object({ podcastId: z.string().uuid() }).parse(input))
   .handler(async ({ data }): Promise<{ comments: CommentNode[]; total: number }> => {
     const { createPublicClient } = await import("./public-client.server");
     const client = createPublicClient();
@@ -89,7 +89,7 @@ export const listPodcastComments = createServerFn({ method: "GET" })
 
 export const addComment = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((input) =>
+  .validator((input) =>
     z
       .object({
         podcastId: z.string().uuid(),
@@ -165,7 +165,7 @@ export const addComment = createServerFn({ method: "POST" })
 
 export const updateComment = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((input) =>
+  .validator((input) =>
     z.object({ id: z.string().uuid(), body: bodySchema }).parse(input),
   )
   .handler(async ({ data, context }) => {
@@ -181,7 +181,7 @@ export const updateComment = createServerFn({ method: "POST" })
 
 export const deleteComment = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((input) => z.object({ id: z.string().uuid() }).parse(input))
+  .validator((input) => z.object({ id: z.string().uuid() }).parse(input))
   .handler(async ({ data, context }) => {
     const { error } = await context.supabase
       .from("podcast_comments")

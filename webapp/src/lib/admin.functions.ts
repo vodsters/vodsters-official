@@ -155,7 +155,7 @@ export const adminListComments = createServerFn({ method: "POST" })
 
 export const adminDeleteVideo = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((input) => z.object({ id: z.string().uuid() }).parse(input))
+  .validator((input) => z.object({ id: z.string().uuid() }).parse(input))
   .handler(async ({ data, context }) => {
     const { assertAdmin, purgePodcasts } = await import("./admin.server");
     await assertAdmin(context.supabase, context.userId);
@@ -165,7 +165,7 @@ export const adminDeleteVideo = createServerFn({ method: "POST" })
 
 export const adminDeleteComment = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((input) => z.object({ id: z.string().uuid() }).parse(input))
+  .validator((input) => z.object({ id: z.string().uuid() }).parse(input))
   .handler(async ({ data, context }) => {
     const { assertAdmin } = await import("./admin.server");
     await assertAdmin(context.supabase, context.userId);
@@ -180,7 +180,7 @@ export const adminDeleteComment = createServerFn({ method: "POST" })
 
 export const adminBanUser = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((input) =>
+  .validator((input) =>
     z.object({ userId: z.string().uuid(), email: z.string().max(320).optional() }).parse(input),
   )
   .handler(async ({ data, context }) => {

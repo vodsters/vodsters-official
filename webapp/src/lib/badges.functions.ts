@@ -37,7 +37,7 @@ const toggleSchema = z.object({
 /** Admin only: grant or remove a badge for a user. */
 export const adminToggleBadge = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((input) => toggleSchema.parse(input))
+  .validator((input) => toggleSchema.parse(input))
   .handler(async ({ data, context }) => {
     const { assertAdmin } = await import("./admin.server");
     await assertAdmin(context.supabase, context.userId);

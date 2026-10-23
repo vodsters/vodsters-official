@@ -15,7 +15,7 @@ function escapeIlike(value: string): string {
 
 /** Public podcasts whose title or description matches the query. */
 export const searchPodcasts = createServerFn({ method: "GET" })
-  .inputValidator((input) => querySchema.parse(input))
+  .validator((input) => querySchema.parse(input))
   .handler(async ({ data }) => {
     const { createPublicClient } = await import("./public-client.server");
     const client = createPublicClient();
@@ -49,7 +49,7 @@ export type ChannelSearchResult = {
 
 /** Channels whose display name or @handle matches the query. */
 export const searchChannels = createServerFn({ method: "GET" })
-  .inputValidator((input) => querySchema.parse(input))
+  .validator((input) => querySchema.parse(input))
   .handler(async ({ data }): Promise<ChannelSearchResult[]> => {
     const { createPublicClient } = await import("./public-client.server");
     const client = createPublicClient();

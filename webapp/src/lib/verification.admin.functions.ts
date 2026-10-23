@@ -254,7 +254,7 @@ export const adminListVerifications = createServerFn({ method: "POST" })
 /** Manual override: approve a user without a Didit decision. */
 export const adminApproveVerification = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((input) => idSchema.parse(input))
+  .validator((input) => idSchema.parse(input))
   .handler(async ({ data, context }) => {
     const { assertAdmin } = await import("./admin.server");
     await assertAdmin(context.supabase, context.userId);
@@ -273,7 +273,7 @@ export const adminApproveVerification = createServerFn({ method: "POST" })
 /** Clears the failed-attempt counter; rejected/review/expired go back to not started. */
 export const adminResetVerification = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((input) => idSchema.parse(input))
+  .validator((input) => idSchema.parse(input))
   .handler(async ({ data, context }) => {
     const { assertAdmin } = await import("./admin.server");
     await assertAdmin(context.supabase, context.userId);
@@ -298,7 +298,7 @@ export const adminResetVerification = createServerFn({ method: "POST" })
 /** Removes an exemption: the person must verify before their next upload. */
 export const adminRemoveExemption = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((input) => idSchema.parse(input))
+  .validator((input) => idSchema.parse(input))
   .handler(async ({ data, context }) => {
     const { assertAdmin } = await import("./admin.server");
     await assertAdmin(context.supabase, context.userId);
@@ -317,7 +317,7 @@ export const adminRemoveExemption = createServerFn({ method: "POST" })
 /** Identity ban: first ban 1 year, second permanent. Blocks uploads immediately. */
 export const adminIdentityBan = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((input) => banSchema.parse(input))
+  .validator((input) => banSchema.parse(input))
   .handler(async ({ data, context }) => {
     const { assertAdmin } = await import("./admin.server");
     await assertAdmin(context.supabase, context.userId);
@@ -332,7 +332,7 @@ export const adminIdentityBan = createServerFn({ method: "POST" })
 /** Lifts an active identity ban (removes the Didit blocklist entry, restores access). */
 export const adminLiftBan = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((input) => liftSchema.parse(input))
+  .validator((input) => liftSchema.parse(input))
   .handler(async ({ data, context }) => {
     const { assertAdmin } = await import("./admin.server");
     await assertAdmin(context.supabase, context.userId);

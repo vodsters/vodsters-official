@@ -6,7 +6,7 @@ const channelSchema = z.object({ channel: z.string().min(1).max(120) });
 const creatorSchema = z.object({ creatorId: z.string().uuid() });
 
 export const getChannelOwner = createServerFn({ method: "GET" })
-  .inputValidator((input) => channelSchema.parse(input))
+  .validator((input) => channelSchema.parse(input))
   .handler(async ({ data }) => {
     const { createPublicClient } = await import("./public-client.server");
     const client = createPublicClient();
@@ -30,7 +30,7 @@ export const getChannelOwner = createServerFn({ method: "GET" })
   });
 
 export const getSubscriberCount = createServerFn({ method: "GET" })
-  .inputValidator((input) => creatorSchema.parse(input))
+  .validator((input) => creatorSchema.parse(input))
   .handler(async ({ data }) => {
     const { createPublicClient } = await import("./public-client.server");
     const client = createPublicClient();
@@ -48,7 +48,7 @@ export const getSubscriberCount = createServerFn({ method: "GET" })
 
 export const getSubscriptionState = createServerFn({ method: "GET" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((input) => creatorSchema.parse(input))
+  .validator((input) => creatorSchema.parse(input))
   .handler(async ({ data, context }) => {
     const { data: row, error } = await context.supabase
       .from("subscriptions")
@@ -66,7 +66,7 @@ export const getSubscriptionState = createServerFn({ method: "GET" })
 
 export const setSubscriptionNotify = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((input) =>
+  .validator((input) =>
     z.object({ creatorId: z.string().uuid(), notify: z.enum(["all", "none"]) }).parse(input),
   )
   .handler(async ({ data, context }) => {
@@ -87,7 +87,7 @@ const toggleSchema = z.object({
 
 export const toggleSubscription = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((input) => toggleSchema.parse(input))
+  .validator((input) => toggleSchema.parse(input))
   .handler(async ({ data, context }) => {
     if (data.creatorId === context.userId) {
       throw new Error("You cannot subscribe to your own channel");
@@ -127,7 +127,7 @@ const feedSelect =
 
 export const listSubscriptionFeed = createServerFn({ method: "GET" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((input) =>
+  .validator((input) =>
     z.object({ offset: z.number().int().min(0).max(100000).default(0) }).parse(input ?? {}),
   )
   .handler(async ({ context, data }) => {

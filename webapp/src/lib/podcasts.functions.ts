@@ -26,7 +26,7 @@ function ownedThumbnailPath(url: string | null, userId: string): string | null {
 
 export const createPodcast = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((input) => createSchema.parse(input))
+  .validator((input) => createSchema.parse(input))
   .handler(async ({ data, context }) => {
     // Server-side verification gate, mirroring the upload-slot check: saving a
     // video is blocked for anyone who is not approved or exempt.
@@ -103,7 +103,7 @@ export const listMyPodcasts = createServerFn({ method: "POST" })
 
 export const deleteMyPodcast = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((input) => z.object({ id: z.string().uuid() }).parse(input))
+  .validator((input) => z.object({ id: z.string().uuid() }).parse(input))
   .handler(async ({ data, context }) => {
     const { data: row, error: lookupError } = await context.supabase
       .from("podcasts")
@@ -182,7 +182,7 @@ const updateSchema = z.object({
 
 export const updateMyPodcast = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((input) => updateSchema.parse(input))
+  .validator((input) => updateSchema.parse(input))
   .handler(async ({ data, context }) => {
     const patch: Record<string, string | null> = { updated_at: new Date().toISOString() };
     if (data.title !== undefined) patch["title"] = data.title;
@@ -266,7 +266,7 @@ const publicSelect =
   "id, user_id, title, description, category, r2_playback_key, r2_thumbnail_key, thumbnail_url, og_image_url, duration_seconds, views, channel_name, channel_avatar, created_at, status, visibility";
 
 export const getPublicPodcast = createServerFn({ method: "GET" })
-  .inputValidator((input) => z.object({ id: z.string().uuid() }).parse(input))
+  .validator((input) => z.object({ id: z.string().uuid() }).parse(input))
   .handler(async ({ data }) => {
     const { createPublicClient } = await import("./public-client.server");
     const client = createPublicClient();
@@ -341,7 +341,7 @@ export const listPublicPodcasts = createServerFn({ method: "GET" }).handler(asyn
 });
 
 export const listPublicPodcastsByCategory = createServerFn({ method: "GET" })
-  .inputValidator((input) => z.object({ category: z.string().min(1).max(60) }).parse(input))
+  .validator((input) => z.object({ category: z.string().min(1).max(60) }).parse(input))
   .handler(async ({ data }) => {
     const { createPublicClient } = await import("./public-client.server");
     const client = createPublicClient();
@@ -365,7 +365,7 @@ export const listPublicPodcastsByCategory = createServerFn({ method: "GET" })
   });
 
 export const listCreatorPodcasts = createServerFn({ method: "GET" })
-  .inputValidator((input) => z.object({ creatorId: z.string().uuid() }).parse(input))
+  .validator((input) => z.object({ creatorId: z.string().uuid() }).parse(input))
   .handler(async ({ data }) => {
     const { createPublicClient } = await import("./public-client.server");
     const client = createPublicClient();
@@ -404,7 +404,7 @@ function seededRank(id: string, seed: string): number {
  * seed always yields the same order, so later pages never repeat or skip.
  */
 export const listHomeFeed = createServerFn({ method: "GET" })
-  .inputValidator((input) =>
+  .validator((input) =>
     z
       .object({
         category: z.string().min(1).max(60).optional(),

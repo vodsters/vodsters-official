@@ -32,7 +32,7 @@ const reasonSchema = z.enum(["spam", "harmful", "sexual", "hateful", "other"]);
 
 export const submitReport = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((input) =>
+  .validator((input) =>
     z
       .object({
         targetType: z.enum(["video", "comment"]),
@@ -62,7 +62,7 @@ export const submitReport = createServerFn({ method: "POST" })
 
 export const adminListReports = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((input) =>
+  .validator((input) =>
     z.object({ includeResolved: z.boolean().optional() }).parse(input ?? {}),
   )
   .handler(async ({ data, context }): Promise<AdminReportGroup[]> => {
@@ -162,7 +162,7 @@ export const adminListReports = createServerFn({ method: "POST" })
 /** Marks every report for a target as reviewed or dismissed. */
 export const adminResolveReports = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((input) =>
+  .validator((input) =>
     z
       .object({
         targetType: z.enum(["video", "comment"]),

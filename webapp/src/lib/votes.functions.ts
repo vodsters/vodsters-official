@@ -9,7 +9,7 @@ const setSchema = z.object({
 });
 
 export const getVoteCounts = createServerFn({ method: "GET" })
-  .inputValidator((input) => podcastSchema.parse(input))
+  .validator((input) => podcastSchema.parse(input))
   .handler(async ({ data }) => {
     const { createPublicClient } = await import("./public-client.server");
     const client = createPublicClient();
@@ -28,7 +28,7 @@ export const getVoteCounts = createServerFn({ method: "GET" })
 
 export const getMyVote = createServerFn({ method: "GET" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((input) => podcastSchema.parse(input))
+  .validator((input) => podcastSchema.parse(input))
   .handler(async ({ data, context }) => {
     const { data: row, error } = await context.supabase
       .from("podcast_votes")
@@ -43,7 +43,7 @@ export const getMyVote = createServerFn({ method: "GET" })
 
 export const setMyVote = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((input) => setSchema.parse(input))
+  .validator((input) => setSchema.parse(input))
   .handler(async ({ data, context }) => {
     if (data.value === null) {
       const { error } = await context.supabase

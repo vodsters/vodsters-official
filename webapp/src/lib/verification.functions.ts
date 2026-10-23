@@ -112,7 +112,7 @@ const startSchema = z.object({
  */
 export const startVerification = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((input) => startSchema.parse(input))
+  .validator((input) => startSchema.parse(input))
   .handler(async ({ data, context }): Promise<MyVerificationState> => {
     if (!(await kycOn())) throw new Error("Identity verification is not available.");
     const { getVerificationRow, isUploadAllowed, applyDecision } = await import("./verification.server");

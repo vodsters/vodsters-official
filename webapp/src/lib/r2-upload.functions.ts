@@ -30,7 +30,7 @@ async function logR2UploadOperation<T>(
 
 export const createR2UploadSession = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((input) => z.object({
+  .validator((input) => z.object({
     fileName: z.string().min(1).max(300),
     contentType: z.string().min(1).max(120),
     fileSize: z.number().int().positive().max(30 * 1024 * 1024 * 1024),
@@ -54,7 +54,7 @@ export const createR2UploadSession = createServerFn({ method: "POST" })
 
 export const signR2UploadParts = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((input) => z.object({
+  .validator((input) => z.object({
     ...sessionSchema.shape,
     partNumbers: z.array(z.number().int().positive().max(10000)).min(1).max(100),
   }).parse(input))
@@ -67,7 +67,7 @@ export const signR2UploadParts = createServerFn({ method: "POST" })
 
 export const listR2UploadParts = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((input) => sessionSchema.parse(input))
+  .validator((input) => sessionSchema.parse(input))
   .handler(async ({ data, context }) => {
     return logR2UploadOperation("list multipart parts", {}, async () => {
       const { listR2MultipartParts } = await import("./r2-upload.server");
@@ -77,7 +77,7 @@ export const listR2UploadParts = createServerFn({ method: "POST" })
 
 export const completeR2Upload = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((input) => z.object({
+  .validator((input) => z.object({
     ...sessionSchema.shape,
     parts: z.array(z.object({
       partNumber: z.number().int().positive().max(10000),
@@ -93,7 +93,7 @@ export const completeR2Upload = createServerFn({ method: "POST" })
 
 export const abortR2Upload = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((input) => sessionSchema.parse(input))
+  .validator((input) => sessionSchema.parse(input))
   .handler(async ({ data, context }) => {
     const { abortR2MultipartUpload } = await import("./r2-upload.server");
     return abortR2MultipartUpload({ ...data, userId: context.userId });
@@ -101,7 +101,7 @@ export const abortR2Upload = createServerFn({ method: "POST" })
 
 export const verifyR2Original = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((input) => z.object({
+  .validator((input) => z.object({
     objectKey: z.string().min(1).max(600),
     fileSize: z.number().int().positive().max(30 * 1024 * 1024 * 1024),
   }).parse(input))
@@ -116,7 +116,7 @@ export const verifyR2Original = createServerFn({ method: "POST" })
 
 export const deleteR2StoredObject = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((input) => z.object({
+  .validator((input) => z.object({
     objectKey: z.string().min(1).max(600),
     bucket: z.enum(["originals", "media"]),
   }).parse(input))

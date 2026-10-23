@@ -6,7 +6,7 @@ const podcastSchema = z.object({ podcastId: z.string().uuid() });
 
 export const recordView = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((input) => podcastSchema.parse(input))
+  .validator((input) => podcastSchema.parse(input))
   .handler(async ({ data, context }) => {
     const { error } = await context.supabase
       .from("podcast_views")
@@ -34,7 +34,7 @@ const anonSchema = z.object({
 
 /** Public: records one view per anonymous visitor per podcast. */
 export const recordAnonView = createServerFn({ method: "POST" })
-  .inputValidator((input) => anonSchema.parse(input))
+  .validator((input) => anonSchema.parse(input))
   .handler(async ({ data }) => {
     const { createPublicClient } = await import("./public-client.server");
     const supabase = createPublicClient();
@@ -51,7 +51,7 @@ export const recordAnonView = createServerFn({ method: "POST" })
 
 export const listMyHistory = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((input) =>
+  .validator((input) =>
     z.object({ offset: z.number().int().min(0).max(100000).default(0) }).parse(input ?? {}),
   )
   .handler(async ({ context, data }) => {

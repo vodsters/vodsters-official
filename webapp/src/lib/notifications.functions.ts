@@ -83,7 +83,7 @@ export const getUnreadNotificationCount = createServerFn({ method: "GET" })
 
 export const markNotificationsRead = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((input) =>
+  .validator((input) =>
     z.object({ ids: z.array(z.string().uuid()).optional() }).parse(input ?? {}),
   )
   .handler(async ({ data, context }) => {
@@ -102,7 +102,7 @@ export const markNotificationsRead = createServerFn({ method: "POST" })
 
 export const setNotificationRead = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((input) =>
+  .validator((input) =>
     z.object({ id: z.string().uuid(), read: z.boolean() }).parse(input),
   )
   .handler(async ({ data, context }) => {
@@ -118,7 +118,7 @@ export const setNotificationRead = createServerFn({ method: "POST" })
 
 export const deleteNotification = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((input) => z.object({ id: z.string().uuid() }).parse(input))
+  .validator((input) => z.object({ id: z.string().uuid() }).parse(input))
   .handler(async ({ data, context }) => {
     const { error } = await context.supabase
       .from("notifications")

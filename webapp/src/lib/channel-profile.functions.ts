@@ -51,7 +51,7 @@ const PROFILE_SELECT =
  * channel name so old name-based links keep working.
  */
 export const getChannelProfileByHandle = createServerFn({ method: "GET" })
-  .inputValidator((input) => z.object({ handle: z.string().min(1).max(120) }).parse(input))
+  .validator((input) => z.object({ handle: z.string().min(1).max(120) }).parse(input))
   .handler(async ({ data }): Promise<ChannelProfile | null> => {
     const { createPublicClient } = await import("./public-client.server");
     const client = createPublicClient();
@@ -153,7 +153,7 @@ const updateSchema = z.object({
 
 export const updateMyChannelProfile = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((input) => updateSchema.parse(input))
+  .validator((input) => updateSchema.parse(input))
   .handler(async ({ data, context }): Promise<ChannelProfile> => {
     const handle = normalizeHandle(data.handle);
     if (!HANDLE_RE.test(handle)) {
@@ -204,7 +204,7 @@ function ownedChannelImagePath(url: string | null, userId: string): string | nul
 /** Saves a freshly uploaded channel image (already in the channel-images bucket). */
 export const updateMyChannelImage = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((input) => imageSchema.parse(input))
+  .validator((input) => imageSchema.parse(input))
   .handler(async ({ data, context }): Promise<ChannelProfile> => {
     const path = data.path.replace(/^\/+/, "");
     if (path.includes("..") || !path.startsWith(`${context.userId}/`)) {
