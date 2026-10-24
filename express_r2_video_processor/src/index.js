@@ -4,6 +4,7 @@ import { createClient } from "@supabase/supabase-js";
 import {
   DeleteObjectCommand,
   GetObjectCommand,
+  HeadObjectCommand,
   PutObjectCommand,
   S3Client,
 } from "@aws-sdk/client-s3";
@@ -27,6 +28,9 @@ const ffmpegThreadsPerRendition = Math.max(1, Math.floor(availableParallelism() 
 const workerId = process.env.WORKER_ID || `worker-${randomUUID()}`;
 const originalsBucket = process.env.R2_BUCKET_ORIGINALS || "vodsters-originals";
 const mediaBucket = process.env.R2_BUCKET_MEDIA || "vodsters-media";
+const originalCleanupEnabled = process.env.R2_ORIGINAL_CLEANUP_ENABLED === "true";
+const originalRetentionMs = 7 * 24 * 60 * 60 * 1000;
+const originalCleanupIntervalMs = 24 * 60 * 60 * 1000;
 const publicBase = process.env.R2_PUBLIC_BASE_URL.replace(/\/+$/, "");
 const supabase = createClient(process.env.SUPABASE_URL, process.env.SUPABASE_SERVICE_ROLE_KEY, {
   auth: { persistSession: false, autoRefreshToken: false },
@@ -300,6 +304,139 @@ async function processJob(job) {
   }
 }
 
+function isObjectNotFound(error) {
+  return error?.name === "NotFound" || error?.name === "NoSuchKey" ||
+    error?.Code === "NotFound" || error?.Code === "NoSuchKey" ||
+    error?.$metadata?.httpStatusCode === 404;
+}
+
+function hasExpectedR2Keys(row) {
+  return typeof row.user_id === "string" &&
+    typeof row.r2_original_key === "string" &&
+    row.r2_original_key.startsWith(`${row.user_id}/`) &&
+    typeof row.r2_media_prefix === "string" &&
+    row.r2_media_prefix.startsWith(`${row.user_id}/`) &&
+    typeof row.r2_playback_key === "string" &&
+    row.r2_playback_key.startsWith(row.r2_media_prefix);
+}
+
+let cleanupActive = false;
+async function cleanupAgedOriginals() {
+  if (!originalCleanupEnabled || cleanupActive || stopping) return;
+  cleanupActive = true;
+  const cutoff = new Date(Date.now() - originalRetentionMs);
+  const cutoffIso = cutoff.toISOString();
+  const counts = { candidates: 0, deleted: 0, alreadyMissing: 0, mediaMissing: 0, sourceTooNew: 0, changed: 0, invalidKeys: 0, errors: 0 };
+  const pageSize = 200;
+  let offset = 0;
+
+  console.log("[original-cleanup] daily cleanup started", {
+    originalsBucket,
+    mediaBucket,
+    retentionDays: 7,
+    cutoff: cutoffIso,
+  });
+
+  try {
+    while (!stopping) {
+      const { data: rows, error } = await supabase.from("podcasts")
+        .select("id,user_id,status,created_at,processing_worker_id,r2_original_key,r2_media_prefix,r2_playback_key")
+        .eq("status", "ready")
+        .is("processing_worker_id", null)
+        .not("r2_original_key", "is", null)
+        .not("r2_playback_key", "is", null)
+        .lt("created_at", cutoffIso)
+        .order("created_at", { ascending: true })
+        .range(offset, offset + pageSize - 1);
+      if (error) throw new Error(`Could not list cleanup candidates: ${error.message}`);
+      if (!rows?.length) break;
+      counts.candidates += rows.length;
+
+      for (const row of rows) {
+        if (stopping) break;
+        if (!hasExpectedR2Keys(row)) {
+          counts.invalidKeys++;
+          console.error(`[original-cleanup] skipped ${row.id}: R2 keys do not match the owner's media prefix`);
+          continue;
+        }
+
+        try {
+          await s3.send(new HeadObjectCommand({ Bucket: mediaBucket, Key: row.r2_playback_key }));
+        } catch (headError) {
+          if (isObjectNotFound(headError)) {
+            counts.mediaMissing++;
+            console.warn(`[original-cleanup] retained ${row.id}: playback object is missing from ${mediaBucket}`);
+          } else {
+            counts.errors++;
+            console.error(`[original-cleanup] could not verify playback object for ${row.id}`, headError);
+          }
+          continue;
+        }
+
+        let sourceHead;
+        try {
+          sourceHead = await s3.send(new HeadObjectCommand({ Bucket: originalsBucket, Key: row.r2_original_key }));
+        } catch (headError) {
+          if (isObjectNotFound(headError)) {
+            counts.alreadyMissing++;
+          } else {
+            counts.errors++;
+            console.error(`[original-cleanup] could not inspect original for ${row.id}`, headError);
+          }
+          continue;
+        }
+
+        if (!sourceHead.LastModified || sourceHead.LastModified > cutoff) {
+          counts.sourceTooNew++;
+          continue;
+        }
+
+        // Recheck the row immediately before deletion in case processing or
+        // metadata changed while the object checks were running.
+        const { data: current, error: currentError } = await supabase.from("podcasts")
+          .select("id")
+          .eq("id", row.id)
+          .eq("status", "ready")
+          .is("processing_worker_id", null)
+          .eq("r2_original_key", row.r2_original_key)
+          .eq("r2_playback_key", row.r2_playback_key)
+          .eq("r2_media_prefix", row.r2_media_prefix)
+          .lt("created_at", cutoffIso)
+          .maybeSingle();
+        if (currentError) {
+          counts.errors++;
+          console.error(`[original-cleanup] could not recheck ${row.id} before deleting`, currentError.message);
+          continue;
+        }
+        if (!current) {
+          counts.changed++;
+          continue;
+        }
+
+        try {
+          await s3.send(new DeleteObjectCommand({ Bucket: originalsBucket, Key: row.r2_original_key }));
+          counts.deleted++;
+          // Keep the key in the row: the current database constraint requires
+          // it for ready videos. The missing-object check makes later runs safe.
+          console.log(`[original-cleanup] deleted original for ${row.id}`, { key: row.r2_original_key });
+        } catch (deleteError) {
+          counts.errors++;
+          console.error(`[original-cleanup] could not delete original for ${row.id}`, deleteError);
+        }
+      }
+
+      if (rows.length < pageSize) break;
+      offset += rows.length;
+    }
+
+    console.log("[original-cleanup] daily cleanup finished", counts);
+  } catch (error) {
+    console.error("[original-cleanup] daily cleanup failed", error);
+  } finally {
+    cleanupActive = false;
+  }
+}
+
 let stopping = false;
 let active = false;
 let lastIdleLogAt = 0;
@@ -352,11 +489,20 @@ async function poll() {
 }
 void poll();
 
+if (originalCleanupEnabled) {
+  console.log("[original-cleanup] enabled", { retentionDays: 7, intervalHours: 24 });
+  void cleanupAgedOriginals();
+  const cleanupTimer = setInterval(() => void cleanupAgedOriginals(), originalCleanupIntervalMs);
+  cleanupTimer.unref();
+} else {
+  console.log("[original-cleanup] disabled; set R2_ORIGINAL_CLEANUP_ENABLED=true to enable");
+}
+
 async function shutdown() {
   stopping = true;
   server.close();
   const deadline = Date.now() + 30_000;
-  while (active && Date.now() < deadline) await new Promise((resolve) => setTimeout(resolve, 250));
+  while ((active || cleanupActive) && Date.now() < deadline) await new Promise((resolve) => setTimeout(resolve, 250));
   process.exit(0);
 }
 process.on("SIGTERM", () => void shutdown());
