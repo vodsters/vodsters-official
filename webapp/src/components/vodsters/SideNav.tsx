@@ -15,7 +15,7 @@ const INITIAL_SUBSCRIPTION_COUNT = 7;
 export function SideNav({ open }: { open: boolean }) {
   return (
     <aside
-      className={`${open ? "flex" : "hidden"} scrollbar-slim w-60 shrink-0 flex-col gap-1 overflow-y-auto bg-sidebar px-3 py-4 text-sidebar-foreground lg:flex`}
+      className={`${open ? "flex" : "hidden"} sticky top-16 h-[calc(100vh-4rem)] self-start scrollbar-slim w-60 shrink-0 flex-col gap-1 overflow-y-auto bg-sidebar px-3 py-4 text-sidebar-foreground lg:flex`}
     >
       <SideNavContent />
     </aside>
@@ -25,7 +25,7 @@ export function SideNav({ open }: { open: boolean }) {
 /** Sidebar that hides below lg; pair with <MobileNavTrigger /> on the page. */
 export function ResponsiveSideNav() {
   return (
-    <aside className="scrollbar-slim hidden w-56 shrink-0 flex-col gap-1 overflow-y-auto bg-sidebar px-3 py-4 text-sidebar-foreground md:flex xl:w-60">
+    <aside className="sticky top-16 hidden h-[calc(100vh-4rem)] w-56 shrink-0 self-start flex-col gap-1 overflow-y-auto bg-sidebar px-3 py-4 text-sidebar-foreground scrollbar-slim md:flex xl:w-60">
       <SideNavContent />
     </aside>
   );
@@ -54,7 +54,7 @@ export function SideNavContent({ onNavigate }: { onNavigate?: (() => void) | und
     : PODCAST_CATEGORIES.slice(0, INITIAL_CATEGORY_COUNT);
 
   return (
-    <>
+    <div className="flex min-h-full flex-col gap-1">
       <nav className="flex flex-col gap-1">
         <NavItem
           to="/"
@@ -169,7 +169,30 @@ export function SideNavContent({ onNavigate }: { onNavigate?: (() => void) | und
           </li>
         )}
       </ul>
-    </>
+
+      <div className="sticky bottom-0 z-10 mt-auto border-t border-sidebar-border bg-sidebar pt-4">
+        <nav className="mt-2 flex flex-col items-start gap-1 px-3 text-sm text-muted-foreground">
+          <Link
+            to="/privacy"
+            onClick={onNavigate}
+            className="transition-colors hover:text-sidebar-foreground"
+          >
+            {t("footer.privacy")}
+          </Link>
+          <Link
+            to="/terms"
+            onClick={onNavigate}
+            className="transition-colors hover:text-sidebar-foreground"
+          >
+            {t("footer.terms")}
+          </Link>
+        </nav>
+        <div className="mt-2 px-3 text-xs leading-5 text-muted-foreground">
+          <p>&copy; {new Date().getFullYear()} Vodsters.</p>
+          <p>All rights reserved.</p>
+        </div>
+      </div>
+    </div>
   );
 }
 

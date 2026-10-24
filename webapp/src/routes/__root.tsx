@@ -25,7 +25,6 @@ import {
 import { supabase } from "@/integrations/supabase/client";
 import { pingActive } from "@/lib/retention.functions";
 
-import { Footer } from "@/components/vodsters/Footer";
 import { InstallPrompt } from "@/components/vodsters/InstallPrompt";
 import { I18nProvider, useI18n } from "@/lib/i18n";
 import { THEME_STORAGE_KEY, ThemeProvider } from "@/lib/theme";
@@ -225,7 +224,6 @@ function RootComponent() {
         <I18nProvider>
           {/* Required: nested routes render here. Removing <Outlet /> breaks all child routes. */}
           <Outlet />
-          <Footer />
           <InstallPrompt />
           <Toaster />
         </I18nProvider>
