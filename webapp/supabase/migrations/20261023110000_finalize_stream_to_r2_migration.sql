@@ -1,15 +1,16 @@
--- IMPORTANT: Apply only after stream_to_r2_videos_migration_tool reports
--- no pending videos and all R2 processing jobs have completed successfully.
+-- Apply after stream_to_r2_videos_migration_tool reports no pending videos.
+-- Videos with an R2 original but no HLS playback key can remain in `processing`;
+-- Hetzner will create their playback keys after Stream metadata is removed.
 DO $$
 BEGIN
   IF EXISTS (
     SELECT 1
     FROM public.podcasts
     WHERE cloudflare_uid IS NOT NULL
-      AND r2_playback_key IS NULL
+      AND r2_original_key IS NULL
   ) THEN
     RAISE EXCEPTION
-      'Cannot finalize Stream removal: some Stream videos have no R2 playback key';
+      'Cannot finalize Stream removal: some Stream videos have not been copied to R2 originals';
   END IF;
 
   IF EXISTS (
