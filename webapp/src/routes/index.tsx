@@ -1,216 +1,195 @@
-import { createFileRoute, useLocation, useNavigate } from "@tanstack/react-router";
-import { infiniteQueryOptions, useSuspenseInfiniteQuery } from "@tanstack/react-query";
-import { useInfiniteScroll } from "@/hooks/useInfiniteScroll";
 import { useState } from "react";
-import { Loader2, UploadCloud } from "lucide-react";
+import { createFileRoute, useNavigate } from "@tanstack/react-router";
+import { useQuery } from "@tanstack/react-query";
+import { LayoutList, Menu } from "lucide-react";
 import { z } from "zod";
-import { TopBar } from "@/components/vodsters/TopBar";
-import { ResponsiveSideNav } from "@/components/vodsters/SideNav";
-import { MobileNavTrigger } from "@/components/vodsters/MobileNavTrigger";
-import { EpisodeCard } from "@/components/vodsters/EpisodeCard";
-import { SignInDialog } from "@/components/vodsters/SignInDialog";
-import { Button } from "@/components/ui/button";
-import { listHomeFeed } from "@/lib/podcasts.functions";
-import { formatDuration, formatViews, relativeDate } from "@/lib/format";
-import { useI18n } from "@/lib/i18n";
-import { categoryLabel } from "@/lib/categories";
-import { useAuth } from "@/hooks/useAuth";
-import type { Episode } from "@/data/podcasts";
+import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
+import { Sheet, SheetContent, SheetTitle, SheetTrigger } from "@/components/ui/sheet";
+import { R2Player } from "@/components/vodsters/R2Player";
+import { PODCAST_CATEGORIES } from "@/lib/categories";
+import { formatDuration, formatViews } from "@/lib/format";
+import { getPublicPodcast, listPublicPodcasts, listPublicPodcastsByCategory } from "@/lib/podcasts.functions";
 
-const HOME_SHARE_IMAGE = "https://vodsters.com/images/home-share.jpg";
-
-const homeSearchSchema = z.object({
-  category: z.string().optional(),
-});
-
-type FeedParam = { offset: number; seed?: string };
-
-// The server picks a random seed on the first page; every later page reuses
-// it, so the whole feed follows one random order with no repeats or skips.
-// `entryKey` is the browser-history entry: each new visit gets a new one (a
-// fresh random order), while Back returns to the old entry and its order.
-const feedQueryOptions = (category: string | undefined, entryKey: string, viewer = "anon") =>
-  infiniteQueryOptions({
-    queryKey: ["home-feed", category ?? "all", entryKey, viewer],
-    gcTime: 30 * 60_000,
-    queryFn: ({ pageParam }: { pageParam: FeedParam }) =>
-      listHomeFeed({ data: { category, offset: pageParam.offset, seed: pageParam.seed } }),
-    initialPageParam: { offset: 0 } as FeedParam,
-    // Never refetch on its own: a refetch would draw a new seed and reshuffle.
-    staleTime: Infinity,
-    getNextPageParam: (last): FeedParam | undefined =>
-      last.nextOffset === null ? undefined : { offset: last.nextOffset, seed: last.seed },
-  });
-
-function entryKeyOf(state: unknown): string {
-  const key = (state as { __TSR_key?: string } | undefined)?.__TSR_key;
-  return key ?? "initial";
-}
+const searchSchema = z.object({ category: z.string().optional() });
 
 export const Route = createFileRoute("/")({
-  validateSearch: homeSearchSchema.parse,
-  loader: async ({ context, location }) => {
-    const search = homeSearchSchema.parse(location.search);
-    // Returned so the server's first page (and its seed) travels to the
-    // browser with the page, keeping server and browser in the same order.
-    // The server can't see the browser's history entry, so its page is tagged
-    // "initial" and adopted by whichever entry the browser first shows.
-    const entryKey = typeof window === "undefined" ? "initial" : entryKeyOf(location.state);
-    const feed = await context.queryClient.ensureInfiniteQueryData(
-      feedQueryOptions(search.category, entryKey),
-    );
-    return { entryKey, feed };
+  validateSearch: searchSchema.parse,
+  loader: async ({ location }) => {
+    const { category } = searchSchema.parse(location.search);
+    return category
+      ? listPublicPodcastsByCategory({ data: { category } })
+      : listPublicPodcasts();
   },
   head: () => ({
     meta: [
       { title: "Vodsters" },
-      {
-        name: "description",
-        content:
-          "Vodsters is the home for long-form videos. Browse recommended videos and follow your favorite creators.",
-      },
-      { property: "og:title", content: "Vodsters" },
-      {
-        property: "og:description",
-        content:
-          "Browse recommended long-form videos and follow your favorite creators on Vodsters.",
-      },
-      { property: "og:image", content: HOME_SHARE_IMAGE },
-      { name: "twitter:image", content: HOME_SHARE_IMAGE },
+      { name: "description", content: "Browse and watch public videos on Vodsters." },
+      { name: "robots", content: "noindex, nofollow" },
     ],
   }),
-  component: Home,
-  errorComponent: ({ error }) => <HomeError message={error instanceof Error ? error.message : String(error)} />,
+  component: MobileFeedPreview,
 });
 
-function HomeError({ message }: { message: string }) {
-  const { t } = useI18n();
+function MobileFeedPreview() {
+  const videos = Route.useLoaderData();
+  const { category } = Route.useSearch();
+  const navigate = useNavigate();
+  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [drawerOpen, setDrawerOpen] = useState(false);
+  const selectedVideo = useQuery({
+    queryKey: ["mobile-feed-video", selectedId],
+    queryFn: () => getPublicPodcast({ data: { id: selectedId! } }),
+    enabled: selectedId !== null,
+  });
+  const selected = selectedVideo.data;
+
   return (
-    <div role="alert" className="p-8 text-sm text-foreground">
-      {t("home.loadFailed")} {message}
+    <div className="min-h-screen bg-background pb-[max(env(safe-area-inset-bottom),1rem)] text-foreground">
+      <header className="sticky top-0 z-20 flex h-16 items-center gap-3 border-b border-border bg-background/95 px-3 pt-[env(safe-area-inset-top)] backdrop-blur">
+        <Sheet open={drawerOpen} onOpenChange={setDrawerOpen}>
+          <SheetTrigger asChild>
+            <button
+              type="button"
+              aria-label="Open categories"
+              className="inline-flex size-10 items-center justify-center rounded-full text-foreground transition-colors hover:bg-surface md:hidden"
+            >
+              <Menu className="size-6" />
+            </button>
+          </SheetTrigger>
+          <SheetContent
+            side="left"
+            className="scrollbar-slim w-72 overflow-y-auto bg-sidebar p-3 pt-10 text-sidebar-foreground"
+          >
+            <SheetTitle className="sr-only">Browse categories</SheetTitle>
+            <CategoryNavigation
+              category={category}
+              onSelect={(next) => {
+                setDrawerOpen(false);
+                void navigate({ to: "/", search: next ? { category: next } : {} });
+              }}
+            />
+          </SheetContent>
+        </Sheet>
+        <h1 className="font-display text-xl font-bold tracking-tight">Vodsters</h1>
+      </header>
+
+      <div className="flex items-start">
+        <aside className="sticky top-16 hidden h-[calc(100vh-4rem)] w-60 shrink-0 self-start flex-col gap-1 overflow-y-auto bg-sidebar px-3 py-4 text-sidebar-foreground scrollbar-slim md:flex">
+          <CategoryNavigation
+            category={category}
+            onSelect={(next) => void navigate({ to: "/", search: next ? { category: next } : {} })}
+          />
+        </aside>
+        <section
+          aria-label="Public videos"
+          className="mx-auto grid min-w-0 max-w-6xl flex-1 grid-cols-1 gap-x-4 gap-y-6 p-4 sm:grid-cols-2 lg:grid-cols-3"
+        >
+        {videos.map((video) => (
+          <button
+            key={video.id}
+            type="button"
+            onClick={() => setSelectedId(video.id)}
+            className="group min-w-0 text-left"
+          >
+            <div className="relative aspect-video overflow-hidden rounded-xl bg-surface">
+              {video.thumbnail_url ? (
+                <img
+                  src={video.thumbnail_url}
+                  alt=""
+                  loading="lazy"
+                  className="size-full object-cover transition-transform duration-200 group-hover:scale-[1.02]"
+                />
+              ) : (
+                <div className="size-full bg-secondary" />
+              )}
+              {video.duration_seconds ? (
+                <span className="absolute bottom-2 right-2 rounded bg-black/80 px-1.5 py-0.5 text-xs text-white">
+                  {formatDuration(video.duration_seconds)}
+                </span>
+              ) : null}
+            </div>
+            <h2 className="mt-2 line-clamp-2 text-sm font-semibold leading-snug">{video.title}</h2>
+            <p className="mt-1 truncate text-xs text-muted-foreground">
+              {video.channel_name ?? "Vodsters creator"} · {formatViews(video.views ?? 0)}
+            </p>
+          </button>
+        ))}
+        {videos.length === 0 ? (
+          <p className="col-span-full py-16 text-center text-sm text-muted-foreground">
+            No public videos in this category yet.
+          </p>
+        ) : null}
+        </section>
+      </div>
+
+      <Dialog
+        open={selectedId !== null}
+        onOpenChange={(open) => {
+          if (!open) setSelectedId(null);
+        }}
+      >
+        <DialogContent className="w-[calc(100%-1rem)] max-w-4xl border-border bg-black p-0 text-white sm:rounded-xl">
+          <DialogTitle className="sr-only">{selected?.title ?? "Video player"}</DialogTitle>
+          {selectedVideo.isLoading ? (
+            <div className="flex aspect-video items-center justify-center text-sm">Loading video…</div>
+          ) : selected && (selected.r2PlaybackUrl || selected.r2OriginalPlaybackUrl) ? (
+            <R2Player
+              src={selected.r2PlaybackUrl ?? selected.r2OriginalPlaybackUrl!}
+              title={selected.title}
+              poster={selected.thumbnail_url}
+              unmuteLabel="Tap to unmute"
+              onPlay={() => undefined}
+            />
+          ) : (
+            <div className="flex aspect-video items-center justify-center px-6 text-center text-sm">
+              {selectedVideo.isError
+                ? "Could not load this video. Please try again."
+                : "This video is not ready to play yet."}
+            </div>
+          )}
+          {selected ? <p className="px-4 py-3 text-sm font-medium">{selected.title}</p> : null}
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }
 
-function Home() {
-  const [signInOpen, setSignInOpen] = useState(false);
-
-  const [reason, setReason] = useState<"watch" | "upload">("watch");
-  const { isAuthenticated, user } = useAuth();
-  const viewer = user?.id ?? "anon";
-  const { t, lang } = useI18n();
-  const navigate = useNavigate();
-  const search = Route.useSearch();
-  const category = search.category;
-  const entryKey = useLocation({ select: (l) => entryKeyOf(l.state) });
-  const loaderData = Route.useLoaderData();
-  const { data, hasNextPage, isFetchingNextPage, fetchNextPage } = useSuspenseInfiniteQuery({
-    ...feedQueryOptions(category, entryKey, viewer),
-    // Server-rendered data ("initial") seeds the first visit; otherwise only
-    // reuse loader data that belongs to this exact history entry. It is
-    // unfiltered (no session on the server), so signed-in viewers refetch.
-    ...(viewer === "anon" &&
-    (loaderData.entryKey === entryKey || loaderData.entryKey === "initial")
-      ? { initialData: loaderData.feed }
-      : {}),
-  });
-  const seen = new Set<string>();
-  const rows = data.pages
-    .flatMap((p) => p.items)
-    .filter((r) => (seen.has(r.id) ? false : (seen.add(r.id), true)));
-  const sentinelRef = useInfiniteScroll(() => {
-    if (hasNextPage && !isFetchingNextPage) void fetchNextPage();
-  }, hasNextPage);
-
-  const episodes: Episode[] = rows.map((row) => ({
-    id: row.id,
-    title: row.title,
-    channel: row.channel_name ?? "Unknown channel",
-    channelHandle: row.channel_handle,
-    creatorId: row.user_id,
-    verified: true,
-    views: formatViews(row.views ?? 0, lang),
-    posted: relativeDate(row.created_at, lang),
-    duration: formatDuration(row.duration_seconds),
-    thumbnail: row.thumbnail_url,
-  }));
-
-  const promptSignIn = (next: "watch" | "upload") => {
-    setReason(next);
-    setSignInOpen(true);
-  };
-
-  const handleUpload = () => {
-    if (isAuthenticated) {
-      navigate({ to: "/your-videos", search: { upload: "1" } });
-      return;
-    }
-    promptSignIn("upload");
-  };
-
-  const heading = category ? categoryLabel(category, lang) : t("home.recommended");
-
+function CategoryNavigation({
+  category,
+  onSelect,
+}: {
+  category: string | undefined;
+  onSelect: (category: string | undefined) => void;
+}) {
   return (
-    <div className="flex min-h-screen flex-col bg-background">
-      <TopBar
-        onUpload={handleUpload}
-        onSignIn={() => promptSignIn("watch")}
-        mobileNav={<MobileNavTrigger />}
-      />
-
-      <div className="flex flex-1 items-start">
-        <ResponsiveSideNav />
-
-        <main className="min-w-0 flex-1 px-4 pb-12 sm:px-6">
-          <div className="mb-4 flex items-center gap-2">
-            <h1 className="font-display text-lg font-semibold text-foreground">{heading}</h1>
-          </div>
-
-
-          {episodes.length === 0 ? (
-            <div className="flex flex-col items-center justify-center gap-4 rounded-2xl border border-dashed border-border py-24 text-center">
-              <div className="flex size-14 items-center justify-center rounded-full bg-surface">
-                <UploadCloud className="size-7 text-muted-foreground" />
-              </div>
-              <div>
-                {category ? (
-                  <>
-                    <p className="text-base font-semibold text-foreground">
-                      {t("home.emptyCategoryTitle")}
-                    </p>
-                    <p className="mt-1 text-sm text-muted-foreground">
-                      {t("home.emptyCategoryBody", { category: categoryLabel(category, lang) })}
-                    </p>
-                  </>
-                ) : (
-                  <>
-                    <p className="text-base font-semibold text-foreground">
-                      {t("home.emptyTitle")}
-                    </p>
-                    <p className="mt-1 text-sm text-muted-foreground">{t("home.emptyBody")}</p>
-                  </>
-                )}
-              </div>
-              <Button onClick={handleUpload}>{t("home.uploadCta")}</Button>
-            </div>
-          ) : (
-            <div className="grid grid-cols-1 gap-x-4 gap-y-7 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 2xl:grid-cols-6">
-              {episodes.map((episode) => (
-                <EpisodeCard key={episode.id} episode={episode} />
-              ))}
-            </div>
-          )}
-          <div ref={sentinelRef} aria-hidden className="h-px" />
-          {isFetchingNextPage ? (
-            <div className="flex justify-center py-6">
-              <Loader2 className="size-6 animate-spin text-muted-foreground" />
-            </div>
-          ) : null}
-        </main>
+    <div className="flex flex-col gap-1">
+      <div className="flex items-center gap-2 px-3 pb-2 pt-1">
+        <LayoutList className="size-5 text-muted-foreground" />
+        <h2 className="font-display text-base font-semibold">Explore</h2>
       </div>
-
-      <SignInDialog open={signInOpen} onOpenChange={setSignInOpen} reason={reason} />
+      <button
+        type="button"
+        onClick={() => onSelect(undefined)}
+        className={`rounded-lg px-3 py-1.5 text-left text-sm transition-colors hover:bg-sidebar-accent ${
+          !category ? "bg-sidebar-accent font-semibold text-sidebar-foreground" : "text-muted-foreground"
+        }`}
+      >
+        All videos
+      </button>
+      {PODCAST_CATEGORIES.map((item) => (
+        <button
+          key={item}
+          type="button"
+          onClick={() => onSelect(item)}
+          className={`rounded-lg px-3 py-1.5 text-left text-sm transition-colors hover:bg-sidebar-accent ${
+            category === item
+              ? "bg-sidebar-accent font-semibold text-sidebar-foreground"
+              : "text-muted-foreground"
+          }`}
+        >
+          {item}
+        </button>
+      ))}
     </div>
-
   );
 }
