@@ -1,6 +1,6 @@
 # Vodsters
 
-Vodsters is a video podcast platform built to give creators a place to publish long-form video, build a channel, and connect with subscribers outside the feeds of major social networks. The project explored what it takes to build that experience end to end: creator uploads, video processing and delivery, discovery, and audience features.
+Vodsters is a video platform built to give creators a place to publish long-form video, build a channel, and connect with subscribers outside the feeds of major social networks. The project explored what it takes to build that experience end to end: creator uploads, video processing and delivery, discovery, and audience features.
 
 ## Architecture
 
@@ -16,7 +16,7 @@ The media pipeline was designed to handle large uploads without routing video by
 
 ## Project status
 
-Development is currently paused. We could not fund the promotion and ongoing operations needed to grow a two-sided creator platform, and the fundraising outlook was not strong enough to support the scale required to compete with established networks. Rapid changes in AI and the broader technology landscape also shifted the environment in which we were building. The project was built to explore a more creator-centered home for video podcasts; its pause reflects the resources and market conditions required to sustain it, not a lack of belief in that goal.
+Development is currently paused. We could not fund the promotion and ongoing operations needed to grow a two-sided creator platform, and the fundraising outlook was not strong enough to support the scale required to compete with established networks. Rapid changes in AI and the broader technology landscape also shifted the environment in which we were building. The project was built to explore a more creator-centered home for videos; its pause reflects the resources and market conditions required to sustain it, not a lack of belief in that goal.
 
 ## Tech stack
 
