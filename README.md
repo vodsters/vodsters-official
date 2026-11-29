@@ -1,56 +1,31 @@
 # Vodsters
 
-Vodsters is a video podcast platform. Users can browse and watch videos, manage channels and subscriptions, and upload content. The application uses Supabase for authentication and data, Cloudflare Stream for video uploads and playback, and Didit for identity verification before uploads.
+Vodsters is a video podcast platform built to give creators a place to publish long-form video, build a channel, and connect with subscribers outside the feeds of major social networks. The project explored what it takes to build that experience end to end: creator uploads, video processing and delivery, discovery, and audience features.
 
-## Development
+## Architecture
 
-Requirements: Node.js and npm.
+- **Web app:** React, TypeScript, and TanStack Start provide the responsive product UI and server-side functions. Supabase Auth and Postgres handle accounts and application data, with row-level security protecting user-owned content.
+- **Creator uploads:** After account and identity checks, the browser uploads large source videos directly to a private Cloudflare R2 bucket using resumable multipart uploads. The app server authorizes and signs upload parts instead of proxying multi-gigabyte files through the web server.
+- **Video processing:** A separate Node.js worker claims jobs from a Supabase queue, downloads the source, probes it with `ffprobe`, and uses FFmpeg to create HLS renditions, a master playlist, and a thumbnail. It uploads the finished assets to a separate R2 media bucket and records their keys and playback state in Postgres.
+- **Playback:** The player uses HLS.js in browsers that need it and native HLS where available. HLS splits video into segments and offers multiple renditions, allowing playback quality to adapt to the viewer’s connection. Keeping processing separate from the web app also isolates CPU- and storage-intensive work from normal requests.
+- **Trust and community:** Didit identity verification gates uploads. Channels, subscriptions, comments, reactions, viewing history, and moderation tools support the creator and audience experience.
 
-```sh
-npm install
-npm run dev
-```
+## Why R2 and HLS
 
-The development command runs the TypeScript check before starting the local server. Other available commands:
+The media pipeline was designed to handle large uploads without routing video bytes through the application server. Private originals and public playback assets live in separate buckets, while a background worker owns transcoding and publishes the HLS master playlist after its renditions are ready. This separation gives the platform control over its encoding profiles, storage layout, and delivery workflow, and lets the app remain responsive while long videos are processed.
 
-```sh
-npm run build
-npm run preview
-npm run lint
-```
+## Project status
 
-## Environment
+Development is currently paused. We could not fund the promotion and ongoing operations needed to grow a two-sided creator platform, and the fundraising outlook was not strong enough to support the scale required to compete with established networks. Rapid changes in AI and the broader technology landscape also shifted the environment in which we were building. The project was built to explore a more creator-centered home for video podcasts; its pause reflects the resources and market conditions required to sustain it, not a lack of belief in that goal.
 
-Create a local `.env` file in the project root. Keep secrets out of source control. Values must come from the corresponding project accounts; do not use production credentials for local development unless intended.
+## Tech stack
 
-| Variable | Purpose |
-| --- | --- |
-| `SUPABASE_URL` | Supabase project URL, used by server code |
-| `SUPABASE_PUBLISHABLE_KEY` | Supabase publishable key, used by client and server code |
-| `SUPABASE_SERVICE_ROLE_KEY` | Server-only key for trusted administrative operations; never expose to the browser |
-| `VITE_SUPABASE_URL` | Supabase project URL embedded in the browser build |
-| `VITE_SUPABASE_PUBLISHABLE_KEY` | Supabase publishable key embedded in the browser build |
-| `DIDIT_API_KEY` | Server-side key used to create and check verification sessions |
-| `DIDIT_WORKFLOW_ID` | Identity-verification workflow identifier |
-| `DIDIT_WEBHOOK_SECRET` | Secret used to validate Didit webhook requests |
-| `DIDIT_ENVIRONMENT` | Webhook environment label; defaults to `live` |
-| `CLOUDFLARE_ACCOUNT_ID` | Account used for video uploads and playback |
-| `CLOUDFLARE_STREAM_API_TOKEN` | Server-side token for video operations |
-| `DISCORD_WEBHOOK_URL` | Optional destination for new-video announcements |
+React · TypeScript · TanStack Start · Supabase · Cloudflare R2 · Node.js · Express · FFmpeg · HLS.js · Capacitor
 
-The app currently requires identity verification for uploads. The `KYC_ENABLED` switch is in `src/lib/kyc-config.ts`. When verification is enabled, configure the Didit variables above. For local end-to-end verification, Didit must be able to reach the webhook endpoint through a public development tunnel; a local-only address cannot receive webhook requests.
+## Local development
 
-Google sign-in is handled by Supabase Auth. Enable Google as an Auth provider in the Supabase project and allow the local app origin in its redirect URL settings. The local callback is the origin used by the app, commonly `http://localhost:5173`.
+The web app lives in `webapp/`; the video worker lives in `express_r2_video_processor/`. Each directory has its own README and environment setup. Keep credentials in local environment files and out of version control.
 
-## Data and migrations
+## Project preview
 
-Database migrations are maintained in `supabase/migrations` and `drizzle/migrations`. Apply the migrations to the Supabase project before running features that depend on their tables, policies, or functions.
-
-## Application structure
-
-- `src/routes` — pages and server API routes
-- `src/components/vodsters` — product interface components
-- `src/integrations/supabase` — Supabase clients and authentication middleware
-- `src/lib` — server functions and application services
-- `supabase/migrations` — Supabase database migrations
-- `drizzle/migrations` — additional SQL migrations
+[Watch the Vodsters product demo](https://github.com/user-attachments/assets/4ddb7dfa-f348-4cb0-8710-83635ef67b71)
