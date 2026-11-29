@@ -28,4 +28,4 @@ The web app lives in `webapp/`; the video worker lives in `express_r2_video_proc
 
 ## Project preview
 
-[Watch the Vodsters product demo](https://github.com/user-attachments/assets/4ddb7dfa-f348-4cb0-8710-83635ef67b71)
+[Watch the Vodsters product demo](https://github.com/user-attachments/assets/787a87be-1e42-4894-9226-b52d3b6b6904)
